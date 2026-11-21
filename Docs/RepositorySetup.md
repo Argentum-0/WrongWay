@@ -3,6 +3,10 @@
 Выбрано пользователем: новый закрытый репозиторий WrongWay на GitHub.
 Подключённый аккаунт: Argentum-0. Основная ветка: main.
 
+Создан закрытый репозиторий: https://github.com/Argentum-0/WrongWay
+Локальный origin указывает на https://github.com/Argentum-0/WrongWay.git.
+Загрузка исходников в main выполнена. Сборка публикуется как прототип v0.1.0 в Releases.
+
 Подготовлены Git, .gitignore, .gitattributes, локальный merge-driver UnityYAMLMerge,
 README.md, CONTRIBUTING.md и первый коммит рабочего прототипа.
 Для автора коммитов используется GitHub noreply-адрес, без публикации личной почты.
