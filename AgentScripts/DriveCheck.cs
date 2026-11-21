@@ -1,0 +1,16 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using WrongWay;
+var race = Object.FindFirstObjectByType<RaceSession>();
+race.Restart();
+await Wait.Until(() => Object.FindFirstObjectByType<RaceSession>() != race);
+race = Object.FindFirstObjectByType<RaceSession>();
+await Wait.Until(() => race.State == RaceState.Running);
+InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W));
+await Wait.Until(() => race.car.transform.position.z > 35 || race.State != RaceState.Running);
+var beforeBrake = new { z = race.car.transform.position.z, speed = race.car.SpeedKph };
+InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.Space));
+await Wait.Until(() => race.car.SpeedKph < 1);
+InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+return new { beforeBrake, afterBrake = race.car.SpeedKph, state = race.State.ToString() };

@@ -1,0 +1,48 @@
+# Unity regenerates these folders locally.
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/[Mm]emoryCaptures/
+/[Rr]ecordings/
+/.vs/
+/.idea/
+
+# Local copies, downloaded packs and distributable builds.
+/Backups/
+/Downloads/
+/Builds/
+/Build/
+/Distribution/
+
+# IDE output.
+*.csproj
+*.sln
+*.slnx
+*.suo
+*.user
+*.pidb
+*.opendb
+*.VC.db
+*.pdb
+*.mdb
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Local diagnostics and obsolete review captures; keep two current previews.
+/Docs/*.log
+/Docs/smoke*-process.txt
+/Docs/*.png
+!/Docs/menu-final.png
+!/Docs/cockpit-left45-final.png
+
+# Local credentials, if added later.
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.pfx
+*.p12

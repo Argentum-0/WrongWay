@@ -1,0 +1,18 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using WrongWay;
+var race = Object.FindFirstObjectByType<RaceSession>();
+race.Restart();
+await Wait.Until(() => Object.FindFirstObjectByType<RaceSession>() != race);
+race = Object.FindFirstObjectByType<RaceSession>();
+await Wait.Until(() => race.State == RaceState.Running);
+race.TogglePause();
+float pausedTime = race.Remaining;
+await System.Threading.Tasks.Task.Delay(250);
+bool pausePassed = race.State == RaceState.Paused && Time.timeScale == 0 && race.Remaining == pausedTime;
+race.TogglePause();
+InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState(Key.W));
+await Wait.Until(() => race.State == RaceState.Won || race.State == RaceState.Lost, timeoutMs: 45000);
+InputSystem.QueueStateEvent(Keyboard.current, new KeyboardState());
+return new { pausePassed, state = race.State.ToString(), elapsed = race.Elapsed, z = race.car.transform.position.z, remaining = race.Remaining };
