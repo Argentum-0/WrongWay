@@ -1,7 +1,8 @@
 # Wrong Way!
 
-**[Скачать WrongWay v0.2.0 для Windows x64](https://github.com/Argentum-0/WrongWay/releases/download/v0.2.0/WrongWay-v0.2.0-Windows-x64.zip)**  
-Распакуйте ZIP целиком и запустите `WrongWay.exe`. В этой версии есть кооператив по коду комнаты.
+**[Скачать актуальную сборку WrongWay для Windows x64](https://github.com/Argentum-0/WrongWay/releases/latest)**
+
+Распакуйте ZIP целиком и запустите `WrongWay.exe`. Для кооператива используйте одну и ту же версию игры.
 
 Базовый прототип гонки от первого лица для Windows. Одна машина, 600-метровая трасса,
 серия поворотов, анимированный руль и подсказки перед поворотами.
