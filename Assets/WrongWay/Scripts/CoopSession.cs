@@ -41,7 +41,12 @@ namespace WrongWay
         {
             var transport = gameObject.AddComponent<UnityTransport>();
             network = gameObject.AddComponent<NetworkManager>();
-            network.NetworkConfig = new NetworkConfig { NetworkTransport = transport, EnableSceneManagement = true };
+            network.NetworkConfig = new NetworkConfig
+            {
+                NetworkTransport = transport,
+                EnableSceneManagement = true,
+                ProtocolVersion = 1
+            };
             network.OnClientDisconnectCallback += OnDisconnected;
             SceneManager.sceneLoaded += AddMenu;
         }

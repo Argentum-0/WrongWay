@@ -31,6 +31,13 @@ namespace WrongWay
         private void Start()
         {
             Time.timeScale = 1;
+            if (path != null)
+            {
+                finishDistance = path.length;
+                timeLimit = TrackPath.StageSeconds;
+                var stageLabel = ui.hudPanel.transform.Find("Stage");
+                if (stageLabel != null) stageLabel.GetComponent<TMPro.TMP_Text>().text = "01  /  SWITCHBACKS";
+            }
             Remaining = timeLimit;
             car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
             if (car.Replica)
@@ -80,7 +87,7 @@ namespace WrongWay
             }
             if (path != null)
             {
-                path.Project(car.transform.position, out float along, out float lateral);
+                path.Project(car.transform.position, Travelled, out float along, out float lateral);
                 Travelled = along; LateralDistance = lateral;
             }
             else { Travelled = car.transform.position.z; LateralDistance = Mathf.Abs(car.transform.position.x); }
@@ -99,10 +106,10 @@ namespace WrongWay
             if (State == RaceState.Running)
             {
                 Remaining = Mathf.Max(0, Remaining - Time.deltaTime);
-                offTrack = LateralDistance > 8 ? offTrack + Time.deltaTime : 0;
+                offTrack = LateralDistance > (path != null ? TrackPath.RoadHalfWidth + 2 : 8) ? offTrack + Time.deltaTime : 0;
                 if (car.transform.position.y < -3 || offTrack > 2) Finish(false, "You left the course.");
                 else if (Remaining <= 0) Finish(false, "Time is up.");
-                else if (Travelled >= finishDistance && LateralDistance <= 6) Finish(true, "First stage complete.");
+                else if (Travelled >= finishDistance && LateralDistance <= (path != null ? TrackPath.RoadHalfWidth : 6)) Finish(true, "First stage complete.");
             }
             ui.UpdateRace(this, offTrack);
         }

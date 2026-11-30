@@ -14,7 +14,10 @@ namespace WrongWay
         private readonly Transform[] navigatorArms = new Transform[2];
         private readonly Transform[] navigatorGloves = new Transform[2];
         private readonly RectTransform marker;
-        private readonly Vector2 mapMin, mapSize;
+        private readonly RawImage map;
+        private readonly Vector2 mapMin;
+        private readonly float mapSize;
+        private const float MapWindow = 100f;
         private readonly System.Collections.Generic.List<Object> generated = new();
 
         public CrewVisuals(RaceSession race, bool navigator)
@@ -48,12 +51,22 @@ namespace WrongWay
             screen.transform.localPosition = new Vector3(0,0,-.021f);
             screen.transform.localScale = Vector3.one*.0014f;
             screen.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            screen.GetComponent<RectTransform>().sizeDelta = new Vector2(360,245);
+            screen.GetComponent<RectTransform>().sizeDelta = new Vector2(245,245);
             screen.GetComponent<RawImage>().raycastTarget = false;
-            var end = race.path.Point(race.path.length);
-            mapMin = new Vector2(end.x-35,-40);
-            mapSize = new Vector2(-end.x+70,end.z+80);
-            screen.GetComponent<RawImage>().texture = MapTexture(race.path);
+            var min = Vector2.zero;
+            var max = Vector2.zero;
+            for (float s = -20; s <= race.path.length + 20; s += 1)
+            {
+                var point = race.path.Point(s);
+                var flat = new Vector2(point.x, point.z);
+                min = Vector2.Min(min, flat);
+                max = Vector2.Max(max, flat);
+            }
+            mapMin = min - Vector2.one * 70;
+            mapSize = Mathf.Max(max.x - min.x, max.y - min.y) + 140;
+            map = screen.GetComponent<RawImage>();
+            map.texture = MapTexture(race.path);
+            UpdateMap();
             var arrow = new GameObject("GPS direction",typeof(RectTransform),typeof(RawImage));
             marker = arrow.GetComponent<RectTransform>();
             marker.SetParent(screen.transform,false);
@@ -101,18 +114,25 @@ namespace WrongWay
                 navigatorGloves[i].localPosition = tabletGrip;
                 PlaceArm(navigatorArms[i], new Vector3(.43f+side*.16f,1.03f,-.39f), tabletGrip);
             }
+            UpdateMap();
+        }
+
+        private void UpdateMap()
+        {
             Vector2 point = MapPoint(root.position);
-            marker.anchoredPosition = new Vector2((point.x-.5f)*360,(point.y-.5f)*245);
+            float span = MapWindow / mapSize;
+            map.uvRect = new Rect(point - Vector2.one * (span * .5f), Vector2.one * span);
+            if (marker == null) return;
             var direction = root.forward;
-            marker.localRotation = Quaternion.Euler(0,0,-Mathf.Atan2(direction.x*360/mapSize.x,direction.z*245/mapSize.y)*Mathf.Rad2Deg);
+            marker.localRotation = Quaternion.Euler(0,0,-Mathf.Atan2(direction.x,direction.z)*Mathf.Rad2Deg);
         }
 
         private Vector2 MapPoint(Vector3 p) => new Vector2(
-            Mathf.Clamp01((p.x-mapMin.x)/mapSize.x), Mathf.Clamp01((p.z-mapMin.y)/mapSize.y));
+            (p.x-mapMin.x)/mapSize, (p.z-mapMin.y)/mapSize);
 
         private Texture2D MapTexture(TrackPath path)
         {
-            const int w=360,h=245;
+            const int w=1024,h=1024;
             var pixels = new Color[w*h];
             for(int i=0;i<pixels.Length;i++) pixels[i] = new Color(.06f,.14f,.17f);
             for(float s=0;s<=path.length;s+=.5f)
@@ -123,7 +143,7 @@ namespace WrongWay
                     if(dx*dx+dy*dy<=16 && x+dx>=0 && x+dx<w && y+dy>=0 && y+dy<h)
                         pixels[(y+dy)*w+x+dx]=new Color(.65f,.82f,.78f);
             }
-            var texture=new Texture2D(w,h);
+            var texture=new Texture2D(w,h) { wrapMode = TextureWrapMode.Clamp };
             generated.Add(texture);
             texture.SetPixels(pixels);
             texture.Apply();
