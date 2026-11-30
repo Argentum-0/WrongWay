@@ -4917,7 +4917,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_text: 45.0 SEC
+  m_text: '00:00.0'
   m_isRightToLeft: 0
   m_fontAsset: {fileID: 11400000, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
   m_sharedMaterial: {fileID: 2180264, guid: 8f586378b4e144a9851e7b34d9b748ee, type: 2}
@@ -7474,7 +7474,6 @@ MonoBehaviour:
   visionVolume: {fileID: 2126822423}
   path: {fileID: 942593373}
   finishDistance: 600
-  timeLimit: 45
 --- !u!4 &352048548
 Transform:
   m_ObjectHideFlags: 0

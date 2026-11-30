@@ -18,7 +18,6 @@ namespace WrongWay
         };
 
         public const float RoadHalfWidth = 4.5f;
-        public const float StageSeconds = 65f;
         public float length = 600;
         private const float Runoff = 20;
         private const float Step = 1;

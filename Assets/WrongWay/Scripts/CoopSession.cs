@@ -45,7 +45,7 @@ namespace WrongWay
             {
                 NetworkTransport = transport,
                 EnableSceneManagement = true,
-                ProtocolVersion = 1
+                ProtocolVersion = 2
             };
             network.OnClientDisconnectCallback += OnDisconnected;
             SceneManager.sceneLoaded += AddMenu;
@@ -115,7 +115,7 @@ namespace WrongWay
             writer.WriteValueSafe(race.car.transform.rotation);
             writer.WriteValueSafe(race.car.Steering);
             writer.WriteValueSafe(race.car.SpeedKph);
-            writer.WriteValueSafe(race.Remaining);
+            writer.WriteValueSafe(race.Elapsed);
             writer.WriteValueSafe(race.Countdown);
             writer.WriteValueSafe((byte)race.State);
             writer.WriteValueSafe(new FixedString128Bytes(race.ResultReason ?? ""));
@@ -133,11 +133,11 @@ namespace WrongWay
             reader.ReadValueSafe(out Quaternion rotation);
             reader.ReadValueSafe(out float steering);
             reader.ReadValueSafe(out float speed);
-            reader.ReadValueSafe(out float remaining);
+            reader.ReadValueSafe(out float elapsed);
             reader.ReadValueSafe(out float countdown);
             reader.ReadValueSafe(out byte state);
             reader.ReadValueSafe(out FixedString128Bytes reason);
-            race.ReceiveOnline(position, rotation, steering, speed, remaining, countdown, (RaceState)state, reason.ToString());
+            race.ReceiveOnline(position, rotation, steering, speed, elapsed, countdown, (RaceState)state, reason.ToString());
         }
 
         public void Restart()

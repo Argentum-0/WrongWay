@@ -14,12 +14,10 @@ namespace WrongWay
         public Volume visionVolume;
         public TrackPath path;
         public float finishDistance = 600;
-        public float timeLimit = 45;
         public RaceState State { get; private set; } = RaceState.Countdown;
-        public float Remaining { get; private set; }
+        public float Elapsed { get; private set; }
         public float Countdown { get; private set; } = 3;
         public string ResultReason { get; private set; }
-        public float Elapsed => timeLimit - Remaining;
         public float Travelled { get; private set; }
         public float LateralDistance { get; private set; }
         public float Progress => Mathf.Clamp01(Travelled / finishDistance);
@@ -34,11 +32,9 @@ namespace WrongWay
             if (path != null)
             {
                 finishDistance = path.length;
-                timeLimit = TrackPath.StageSeconds;
                 var stageLabel = ui.hudPanel.transform.Find("Stage");
                 if (stageLabel != null) stageLabel.GetComponent<TMPro.TMP_Text>().text = "01  /  SWITCHBACKS";
             }
-            Remaining = timeLimit;
             car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
             if (car.Replica)
             {
@@ -55,7 +51,7 @@ namespace WrongWay
         }
 
         public void ReceiveOnline(Vector3 position, Quaternion rotation, float steering, float speed,
-            float remaining, float countdown, RaceState state, string reason)
+            float elapsed, float countdown, RaceState state, string reason)
         {
             if (!car.Replica) return;
             remotePosition = position;
@@ -63,7 +59,7 @@ namespace WrongWay
             if (!received) car.transform.SetPositionAndRotation(position,rotation);
             received = true;
             car.ReceiveMotion(steering,speed);
-            Remaining = remaining;
+            Elapsed = elapsed;
             Countdown = countdown;
             State = state;
             ResultReason = reason;
@@ -105,10 +101,9 @@ namespace WrongWay
             }
             if (State == RaceState.Running)
             {
-                Remaining = Mathf.Max(0, Remaining - Time.deltaTime);
+                Elapsed += Time.deltaTime;
                 offTrack = LateralDistance > (path != null ? TrackPath.RoadHalfWidth + 2 : 8) ? offTrack + Time.deltaTime : 0;
                 if (car.transform.position.y < -3 || offTrack > 2) Finish(false, "You left the course.");
-                else if (Remaining <= 0) Finish(false, "Time is up.");
                 else if (Travelled >= finishDistance && LateralDistance <= (path != null ? TrackPath.RoadHalfWidth : 6)) Finish(true, "First stage complete.");
             }
             ui.UpdateRace(this, offTrack);

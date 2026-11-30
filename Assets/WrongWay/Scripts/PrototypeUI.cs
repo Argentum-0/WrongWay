@@ -44,7 +44,9 @@ namespace WrongWay
         public void UpdateRace(RaceSession race, float offTrack)
         {
             speed.text = Mathf.RoundToInt(race.car.SpeedKph).ToString("000") + " <size=20>KM/H</size>";
-            timer.text = race.Remaining.ToString("00.0") + " <size=20>SEC</size>";
+            int tenths = Mathf.FloorToInt(race.Elapsed * 10);
+            string stopwatch = $"{tenths / 600:00}:{tenths / 10 % 60:00}.{tenths % 10}";
+            timer.text = stopwatch;
             distance.text = Mathf.Max(0, Mathf.CeilToInt(race.finishDistance - race.Travelled)) + " M TO FINISH";
             progress.value = race.Progress;
             countdown.gameObject.SetActive(race.State == RaceState.Countdown);
@@ -55,7 +57,7 @@ namespace WrongWay
             if (ended)
             {
                 resultTitle.text = race.State == RaceState.Won ? "FINISH!" : "TRY AGAIN";
-                resultDetail.text = race.ResultReason + "\n" + "TIME  " + race.Elapsed.ToString("0.0") + " SEC";
+                resultDetail.text = race.ResultReason + "\n" + "TIME  " + stopwatch;
             }
         }
     }
