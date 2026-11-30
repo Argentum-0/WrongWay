@@ -8,7 +8,7 @@
 
 ## Запустить игру
 
-Готовые Windows-сборки находятся в разделе [Releases](https://github.com/Argentum-0/WrongWay/releases).
+Актуальная Windows-сборка доступна всем на странице [скачивания WrongWay](https://github.com/Argentum-0/WrongWay-Downloads/releases/latest).
 Скачайте архив сборки, распакуйте целиком и запустите `WrongWay.exe`.
 Папки `WrongWay_Data`, `MonoBleedingEdge` и файлы рядом с программой нужны для запуска.
 Сам редактор Unity для игры не требуется.
