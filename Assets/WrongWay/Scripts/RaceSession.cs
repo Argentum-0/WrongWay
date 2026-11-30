@@ -24,19 +24,76 @@ namespace WrongWay
         public float LateralDistance { get; private set; }
         public float Progress => Mathf.Clamp01(Travelled / finishDistance);
         private float offTrack;
-        private void Start() { Time.timeScale = 1; Remaining = timeLimit; ApplyVision(); }
+        private CrewVisuals crew;
+        private Vector3 remotePosition;
+        private Quaternion remoteRotation;
+        private bool received;
+        private void Start()
+        {
+            Time.timeScale = 1;
+            Remaining = timeLimit;
+            car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
+            if (car.Replica)
+            {
+                car.Body.isKinematic = true;
+                ui.restart.interactable = false;
+            }
+            if (CoopSession.Current != null && CoopSession.Current.Online &&
+                ui.hudPanel.transform.Find("Controls") is Transform controls)
+                controls.GetComponent<TMPro.TMP_Text>().text = car.Replica
+                    ? "NAVIGATOR   /   TABLET GPS     ·     ESC   LEAVE"
+                    : "DRIVER   /   WASD   DRIVE     SPACE   BRAKE     ESC   LEAVE";
+            if (path != null) crew = new CrewVisuals(this,car.Replica);
+            ApplyVision();
+        }
+
+        public void ReceiveOnline(Vector3 position, Quaternion rotation, float steering, float speed,
+            float remaining, float countdown, RaceState state, string reason)
+        {
+            if (!car.Replica) return;
+            remotePosition = position;
+            remoteRotation = rotation;
+            if (!received) car.transform.SetPositionAndRotation(position,rotation);
+            received = true;
+            car.ReceiveMotion(steering,speed);
+            Remaining = remaining;
+            Countdown = countdown;
+            State = state;
+            ResultReason = reason;
+        }
+
+        private void LateUpdate() { crew?.Update(); }
+
         private void Update()
         {
+            if (CoopSession.Current != null && CoopSession.Current.Online &&
+                Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+            {
+                CoopSession.Current.Exit();
+                return;
+            }
+            if (car.Replica && received)
+            {
+                float blend = 1-Mathf.Exp(-18*Time.deltaTime);
+                car.transform.SetPositionAndRotation(Vector3.Lerp(car.transform.position,remotePosition,blend),
+                    Quaternion.Slerp(car.transform.rotation,remoteRotation,blend));
+            }
             if (path != null)
             {
                 path.Project(car.transform.position, out float along, out float lateral);
                 Travelled = along; LateralDistance = lateral;
             }
             else { Travelled = car.transform.position.z; LateralDistance = Mathf.Abs(car.transform.position.x); }
+            if (car.Replica)
+            {
+                ui.UpdateRace(this,0);
+                return;
+            }
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) TogglePause();
             if (State == RaceState.Countdown)
             {
-                Countdown -= Time.deltaTime;
+                if (CoopSession.Current == null || !CoopSession.Current.WaitingForTrack)
+                    Countdown -= Time.deltaTime;
                 if (Countdown <= 0) { State = RaceState.Running; car.CanDrive = true; }
             }
             if (State == RaceState.Running)
@@ -56,15 +113,24 @@ namespace WrongWay
         }
         public void TogglePause()
         {
+            if (CoopSession.Current != null && CoopSession.Current.Online) return;
             if (State == RaceState.Running) { State = RaceState.Paused; Time.timeScale = 0; car.CanDrive = false; }
             else if (State == RaceState.Paused) { State = RaceState.Running; Time.timeScale = 1; car.CanDrive = true; }
         }
-        public void Restart() { Time.timeScale = 1; SceneManager.LoadScene("StraightTrack"); }
-        public void Menu() { Time.timeScale = 1; SceneManager.LoadScene("MainMenu"); }
+        public void Restart()
+        {
+            if (CoopSession.Current != null && CoopSession.Current.Online) { CoopSession.Current.Restart(); return; }
+            Time.timeScale = 1; SceneManager.LoadScene("StraightTrack");
+        }
+        public void Menu()
+        {
+            if (CoopSession.Current != null && CoopSession.Current.Online) { CoopSession.Current.Exit(); return; }
+            Time.timeScale = 1; SceneManager.LoadScene("MainMenu");
+        }
         public void ApplyVision()
         {
-            if (visionVolume != null && visionVolume.profile.TryGet<DepthOfField>(out var depth)) depth.active = PlayerPrefs.GetInt("LimitedVision", 0) == 1;
+            if (visionVolume != null && visionVolume.profile.TryGet<DepthOfField>(out var depth)) depth.active = !car.Replica && PlayerPrefs.GetInt("LimitedVision", 0) == 1;
         }
-        private void OnDestroy() { Time.timeScale = 1; }
+        private void OnDestroy() { crew?.Dispose(); Time.timeScale = 1; }
     }
 }

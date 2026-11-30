@@ -11,7 +11,10 @@ namespace WrongWay
         public float brakeTorque = 2400f;
         public float maxSpeed = 28f;
         public bool CanDrive { get; set; }
-        public float SpeedKph => Body.linearVelocity.magnitude * 3.6f;
+        public float SpeedKph => Replica ? RemoteSpeed : Body.linearVelocity.magnitude * 3.6f;
+        public bool Replica { get; set; }
+        public float RemoteSpeed { get; private set; }
+        public void ReceiveMotion(float steering, float speed) { Steering = steering; RemoteSpeed = speed; }
         public Rigidbody Body { get; private set; }
         public float Throttle { get; private set; }
         public float Steering { get; private set; }
@@ -24,6 +27,7 @@ namespace WrongWay
         }
         private void Update()
         {
+            if (Replica) return;
             var k = Keyboard.current;
             Throttle = CanDrive && k != null ? ((k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0) - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0)) : 0;
             float target = CanDrive && k != null ? ((k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0)) : 0;
@@ -32,6 +36,7 @@ namespace WrongWay
         }
         private void FixedUpdate()
         {
+            if (Replica) return;
             float forward = Vector3.Dot(Body.linearVelocity, transform.forward);
             bool brake = !CanDrive || (Keyboard.current != null && Keyboard.current.spaceKey.isPressed) || (Throttle * forward < -0.7f);
             float torque = brake ? 0 : Throttle * motorTorque;
