@@ -8,22 +8,24 @@ using Unity.Services.Core;
 using Unity.Services.Multiplayer;
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 using TMPro;
 
 namespace WrongWay
 {
-    public sealed class CoopSession : MonoBehaviour
+    public sealed partial class CoopSession : MonoBehaviour
     {
         public static CoopSession Current { get; private set; }
-        public bool Online => session != null && network.IsListening;
+        public bool Online => (local || session != null) && network.IsListening;
         public bool Navigator => Online && !network.IsServer;
         public bool WaitingForTrack => Online && network.IsServer && !trackReady;
         private NetworkManager network;
         private ISession session;
         private bool busy, racing, leaving, trackReady, guestReady;
         private float nextSnapshot;
-        private string status;
+        private readonly LanDiscovery discovery = new();
+        private bool local, localHost;
+        private float joinDeadline;
+        private ulong? navigatorId;
         private TextMeshProUGUI message;
         private const string Snapshot = "WrongWay.RaceSnapshot";
         private const string Ready = "WrongWay.GuestReady";
@@ -47,6 +49,7 @@ namespace WrongWay
                 EnableSceneManagement = true,
                 ProtocolVersion = 2
             };
+            network.OnClientConnectedCallback += Connected;
             network.OnClientDisconnectCallback += OnDisconnected;
             SceneManager.sceneLoaded += AddMenu;
         }
@@ -54,12 +57,15 @@ namespace WrongWay
         private void OnDestroy()
         {
             SceneManager.sceneLoaded -= AddMenu;
+            discovery.Dispose();
             Current = null;
         }
 
         private async Task Connect(string code)
         {
-            if (busy || Online) return;
+            if (busy || Online || network.ShutdownInProgress) return;
+            network.NetworkConfig.ConnectionApproval = false;
+            network.ConnectionApprovalCallback = null;
             busy = true;
             Show("CONNECTING...");
             try
@@ -72,22 +78,7 @@ namespace WrongWay
                         { MaxPlayers = 2, IsPrivate = true }.WithRelayNetwork())
                     : await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
                 session.RemovedFromSession += Exit;
-                network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
-                if (network.IsServer)
-                {
-                    network.SceneManager.OnLoadEventCompleted += TrackLoaded;
-                    network.CustomMessagingManager.RegisterNamedMessageHandler(Ready, (sender, reader) =>
-                    {
-                        if (sender != NetworkManager.ServerClientId && network.ConnectedClients.ContainsKey(sender))
-                            guestReady = true;
-                    });
-                }
-                else
-                {
-                    using var writer = new FastBufferWriter(1, Allocator.Temp);
-                    writer.WriteValueSafe((byte)1);
-                    network.CustomMessagingManager.SendNamedMessage(Ready, NetworkManager.ServerClientId, writer);
-                }
+                RegisterMessages();
                 Show(network.IsServer ? "DRIVER  /  CODE: " + session.Code : "NAVIGATOR  /  WAITING FOR DRIVER");
             }
             catch (Exception error)
@@ -98,11 +89,89 @@ namespace WrongWay
             finally { busy = false; }
         }
 
+        private void RegisterMessages()
+        {
+            network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
+            if (network.IsServer)
+            {
+                network.SceneManager.OnLoadEventCompleted += TrackLoaded;
+                network.CustomMessagingManager.RegisterNamedMessageHandler(Ready, (sender, reader) =>
+                {
+                    if (sender != NetworkManager.ServerClientId && network.ConnectedClients.ContainsKey(sender))
+                        guestReady = true;
+                });
+            }
+            else
+            {
+                using var writer = new FastBufferWriter(1, Allocator.Temp);
+                writer.WriteValueSafe((byte)1);
+                network.CustomMessagingManager.SendNamedMessage(Ready, NetworkManager.ServerClientId, writer);
+            }
+        }
+
+        private void StartLocal(string address)
+        {
+            if (busy || Online || network.ShutdownInProgress) return;
+            discovery.Dispose();
+            local = true;
+            localHost = address == null;
+            var transport = GetComponent<UnityTransport>();
+            transport.UseEncryption = false;
+            transport.UseWebSockets = false;
+            transport.SetConnectionData(address ?? "127.0.0.1", LanDiscovery.GamePort, "0.0.0.0");
+            network.NetworkConfig.ConnectionApproval = true;
+            network.ConnectionApprovalCallback = localHost ? Approve : null;
+            try
+            {
+                if (localHost)
+                {
+                    if (!network.StartHost()) { LocalFailure("COULD NOT HOST ON UDP 7777"); return; }
+                    RegisterMessages();
+                    discovery.Advertise();
+                    Show("DRIVER   /   WAITING FOR NAVIGATOR\nIP   " +
+                         (discovery.Addresses.Length == 0 ? "NO PRIVATE NETWORK FOUND" : discovery.Addresses));
+                }
+                else
+                {
+                    joinDeadline = Time.realtimeSinceStartup + 10;
+                    if (!network.StartClient()) LocalFailure("COULD NOT CONNECT");
+                }
+            }
+            catch (Exception error) { LocalFailure(error.Message); }
+        }
+
+        private void Approve(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
+        {
+            bool self = request.ClientNetworkId == NetworkManager.ServerClientId;
+            response.Approved = self || (!racing && !navigatorId.HasValue);
+            response.CreatePlayerObject = false;
+            if (!response.Approved) response.Reason = "ROOM FULL";
+            else if (!self) navigatorId = request.ClientNetworkId;
+        }
+
+        private void Connected(ulong client)
+        {
+            if (!local || localHost || client != network.LocalClientId) return;
+            joinDeadline = 0;
+            RegisterMessages();
+            Show("NAVIGATOR   /   WAITING FOR DRIVER");
+        }
+
+        private void LocalFailure(string reason)
+        {
+            _ = Leave(false);
+            Show(reason);
+        }
+
         private void Update()
         {
+            if (discovery.Tick()) DrawRooms();
+            if (joinDeadline > 0 && Time.realtimeSinceStartup >= joinDeadline)
+                LocalFailure("NO RESPONSE. CHECK IP AND WI-FI.");
             if (!Online || !network.IsServer) return;
             if (!racing && guestReady && network.ConnectedClients.Count == 2)
             {
+                discovery.Dispose();
                 racing = network.SceneManager.LoadScene("StraightTrack", LoadSceneMode.Single) == SceneEventProgressStatus.Started;
                 return;
             }
@@ -161,6 +230,13 @@ namespace WrongWay
 
         private void OnDisconnected(ulong client)
         {
+            if (local && !leaving)
+            {
+                if (localHost && client != navigatorId) return;
+                if (localHost || racing || joinDeadline == 0) Exit();
+                else LocalFailure(string.IsNullOrEmpty(network.DisconnectReason) ? "CONNECTION FAILED" : network.DisconnectReason);
+                return;
+            }
             if (network.IsServer && client != NetworkManager.ServerClientId) guestReady = false;
             if (session != null && !leaving && (racing || Navigator || client == network.LocalClientId))
                 Exit();
@@ -170,6 +246,10 @@ namespace WrongWay
         {
             if (leaving) return;
             leaving = true;
+            discovery.Dispose();
+            local = false;
+            joinDeadline = 0;
+            navigatorId = null;
             var old = session;
             session = null;
             racing = false;
@@ -190,7 +270,6 @@ namespace WrongWay
                 leaving = false;
                 if (returnToMenu)
                 {
-                    status = "SESSION CLOSED";
                     Time.timeScale = 1;
                     SceneManager.LoadScene("MainMenu");
                 }
@@ -199,79 +278,8 @@ namespace WrongWay
 
         private void Show(string text)
         {
-            status = text;
             if (message != null) message.text = text;
         }
 
-        private void AddMenu(Scene scene, LoadSceneMode mode)
-        {
-            if (scene.name != "MainMenu") return;
-            var ui = FindFirstObjectByType<PrototypeUI>();
-            if (ui == null) return;
-            var host = ui.homePanel.transform.Find("MenuCard/HostGame").GetComponent<Button>();
-            host.interactable = true;
-            host.GetComponentInChildren<TMP_Text>().text = "ONLINE CO-OP";
-            var panel = new GameObject("Online panel", typeof(RectTransform), typeof(Image));
-            panel.transform.SetParent(ui.transform,false);
-            var rect = panel.GetComponent<RectTransform>();
-            rect.sizeDelta = new Vector2(580,490);
-            panel.GetComponent<Image>().color = new Color(.07f,.13f,.16f);
-            Label(rect,"ONLINE CO-OP",183,38);
-            message = Label(rect,status ?? "CREATE A ROOM OR ENTER A FRIEND'S CODE",100,20);
-            message.rectTransform.sizeDelta = new Vector2(530,110);
-            var inputObject = new GameObject("Join code",typeof(RectTransform),typeof(Image),typeof(TMP_InputField));
-            inputObject.transform.SetParent(rect,false);
-            var inputRect = inputObject.GetComponent<RectTransform>();
-            inputRect.sizeDelta = new Vector2(330,48);
-            inputRect.anchoredPosition = new Vector2(0,-45);
-            inputObject.GetComponent<Image>().color = new Color(.13f,.23f,.26f);
-            var input = inputObject.GetComponent<TMP_InputField>();
-            input.textViewport = inputRect;
-            input.textComponent = Label(inputRect,"",0,24);
-            input.textComponent.rectTransform.sizeDelta = new Vector2(320,44);
-            input.placeholder = Label(inputRect,"ROOM CODE",0,20);
-            input.placeholder.rectTransform.sizeDelta = new Vector2(320,44);
-            input.characterLimit = 16;
-            AddButton(ui.play,rect,"HOST AS DRIVER",19,() => _ = Connect(null));
-            AddButton(ui.play,rect,"JOIN AS NAVIGATOR",-110,() =>
-            {
-                var code = input.text.Trim().ToUpperInvariant();
-                if (code.Length == 0) Show("ENTER A ROOM CODE");
-                else _ = Connect(code);
-            });
-            AddButton(ui.play,rect,"BACK / LEAVE",-180,async () =>
-            {
-                if (busy) return;
-                await Leave(false);
-                panel.SetActive(false);
-                ui.homePanel.SetActive(true);
-            });
-            host.onClick.AddListener(() => { ui.homePanel.SetActive(false); panel.SetActive(true); });
-            panel.SetActive(false);
-        }
-
-        private static TextMeshProUGUI Label(RectTransform parent,string text,float y,int size)
-        {
-            var obj = new GameObject("Label",typeof(RectTransform),typeof(TextMeshProUGUI));
-            obj.transform.SetParent(parent,false);
-            var label = obj.GetComponent<TextMeshProUGUI>();
-            label.rectTransform.sizeDelta = new Vector2(530,50);
-            label.rectTransform.anchoredPosition = new Vector2(0,y);
-            label.alignment = TextAlignmentOptions.Center;
-            label.fontSize = size;
-            label.text = text;
-            label.raycastTarget = false;
-            return label;
-        }
-
-        private static void AddButton(Button template,RectTransform parent,string text,float y,UnityEngine.Events.UnityAction action)
-        {
-            var button = Instantiate(template,parent,false);
-            button.gameObject.SetActive(true);
-            button.GetComponent<RectTransform>().anchoredPosition = new Vector2(0,y);
-            button.GetComponentInChildren<TMP_Text>().text = text;
-            button.onClick = new Button.ButtonClickedEvent();
-            button.onClick.AddListener(action);
-        }
     }
 }
