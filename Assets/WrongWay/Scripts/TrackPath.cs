@@ -23,11 +23,16 @@ namespace WrongWay
         private const float Step = 1;
         private Vector3[] samples;
         private Mesh[] meshes;
+        private Forest forest;
 
         private void Awake()
         {
             EnsureSamples();
-            if (transform.Find("RoadSurface") != null) UpdateRoad();
+            if (transform.Find("RoadSurface") != null)
+            {
+                UpdateRoad();
+                forest = new Forest(this);
+            }
         }
 
         private void EnsureSamples()
@@ -174,6 +179,7 @@ namespace WrongWay
 
         private void OnDestroy()
         {
+            forest?.Dispose();
             if (meshes == null) return;
             foreach (var mesh in meshes) Destroy(mesh);
         }
