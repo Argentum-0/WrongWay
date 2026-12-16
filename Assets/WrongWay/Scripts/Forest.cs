@@ -27,11 +27,31 @@ namespace WrongWay
         static Color Tint(int hex) => new Color32((byte)(hex>>16),(byte)(hex>>8),(byte)hex,255);
         static float Noise(float x,float z,float scale) => Mathf.PerlinNoise(120+x*scale,80+z*scale);
 
-        public Forest(TrackPath path)
+        // The menu camera faces the left verge of a straight section.
+        // Build only its backdrop, without loading the racing scene.
+        public Forest(Transform parent, float roadHalfWidth) : this(parent)
+        {
+            const int width = 4 * Patch, depth = 10 * Patch;
+            startX = -width;
+            startZ = -depth/2;
+            distance = new float[width+1,depth+1];
+            for (int x=0; x<=width; x++)
+                for (int z=0; z<=depth; z++)
+                    distance[x,z] = Mathf.Clamp(width-x-roadHalfWidth+Verge,0,48);
+            for (int x=startX; x<0; x+=Patch)
+                for (int z=startZ; z<startZ+depth; z+=Patch)
+                    BuildPatch(x,z);
+        }
+
+        private Forest(Transform parent)
         {
             material = new Material(Resources.Load<Shader>("WrongWayForest")) { name = "Woodland" };
             root = new GameObject("Forest").transform;
-            root.SetParent(path.transform,false);
+            root.SetParent(parent,false);
+        }
+
+        public Forest(TrackPath path) : this(path.transform)
+        {
             var bounds = new Bounds(path.Point(0), Vector3.zero);
             var route = new List<Vector3>();
             for(int i=-20; i<=path.length+20; i++)
