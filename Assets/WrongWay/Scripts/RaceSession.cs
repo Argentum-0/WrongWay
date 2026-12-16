@@ -23,6 +23,7 @@ namespace WrongWay
         public float Progress => Mathf.Clamp01(Travelled / finishDistance);
         private float offTrack;
         private CrewVisuals crew;
+        private CockpitLook look;
         private Vector3 remotePosition;
         private Quaternion remoteRotation;
         private bool received;
@@ -41,12 +42,18 @@ namespace WrongWay
                 car.Body.isKinematic = true;
                 ui.restart.interactable = false;
             }
-            if (CoopSession.Current != null && CoopSession.Current.Online &&
-                ui.hudPanel.transform.Find("Controls") is Transform controls)
-                controls.GetComponent<TMPro.TMP_Text>().text = car.Replica
-                    ? "NAVIGATOR   /   TABLET GPS     ·     ESC   LEAVE"
-                    : "DRIVER   /   WASD   DRIVE     SPACE   BRAKE     ESC   LEAVE";
-            if (path != null) crew = new CrewVisuals(this,car.Replica);
+            if (ui.hudPanel.transform.Find("Controls") is Transform controls)
+            {
+                bool online = CoopSession.Current != null && CoopSession.Current.Online;
+                var role = car.Replica ? "NAVIGATOR   /   TABLET GPS" : "WASD / ARROWS   DRIVE     SPACE   BRAKE";
+                controls.GetComponent<TMPro.TMP_Text>().text =
+                    role + "     MOUSE   LOOK     RMB   CENTER     ESC   " + (online ? "LEAVE" : "PAUSE");
+            }
+            if (path != null)
+            {
+                crew = new CrewVisuals(this,car.Replica);
+                look = new CockpitLook(Camera.main.transform,car.Replica);
+            }
             ApplyVision();
         }
 
@@ -65,14 +72,25 @@ namespace WrongWay
             ResultReason = reason;
         }
 
-        private void LateUpdate() { crew?.Update(); }
+        private void LateUpdate()
+        {
+            crew?.Update();
+            look?.Update(State);
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) look?.Release();
+        }
+
+        private void OnDisable() => look?.Release();
 
         private void Update()
         {
             if (CoopSession.Current != null && CoopSession.Current.Online &&
                 Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                CoopSession.Current.Exit();
+                Menu();
                 return;
             }
             if (car.Replica && received)
@@ -126,6 +144,8 @@ namespace WrongWay
         }
         public void Menu()
         {
+            look?.Release();
+            look = null;
             if (CoopSession.Current != null && CoopSession.Current.Online) { CoopSession.Current.Exit(); return; }
             Time.timeScale = 1; SceneManager.LoadScene("MainMenu");
         }

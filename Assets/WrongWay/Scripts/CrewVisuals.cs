@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace WrongWay
 {
-    internal sealed class CrewVisuals
+    internal sealed partial class CrewVisuals
     {
         private readonly Transform root;
         private readonly Transform wheel;
@@ -84,19 +84,39 @@ namespace WrongWay
             arrowTexture.Apply();
             icon.texture = arrowTexture;
 
-            if (navigator)
-            {
-                Camera.main.transform.localPosition = new Vector3(.43f,1.48f,-.60f);
-                Camera.main.transform.localRotation = Quaternion.Euler(19,0,0);
-            }
+            BuildCabin(cockpit.transform);
         }
 
         private void Seat(float x, Material suit, Material helmet, Material visor, bool showHead)
         {
-            Part("Crew body",root,PrimitiveType.Capsule,new Vector3(x,1.02f,-.52f),new Vector3(.38f,.30f,.27f),suit);
-            if (!showHead) return;
+            for(int side=-1;side<=1;side+=2)
+            {
+                float leg=x+side*.108f;
+                Part("Race suit thigh",root,PrimitiveType.Capsule,new(leg,.827f,-.245f),new(.165f,.297f,.165f),suit)
+                    .localRotation=Quaternion.Euler(80,0,0);
+                Part("Race suit shin",root,PrimitiveType.Capsule,new(leg,.717f,.118f),new(.132f,.205f,.132f),suit)
+                    .localRotation=Quaternion.Euler(-38,0,0);
+            }
+            // Keep the local shoulders below the eye camera when looking down.
+            if (!showHead)
+            {
+                Part("Lap",root,PrimitiveType.Sphere,new(x,.88f,-.585f),new(.415f,.296f,.358f),suit);
+                for(int side=-1;side<=1;side+=2)
+                    Part("Sleeve",root,PrimitiveType.Capsule,new(x+side*.164f,1.06f,-.576f),new(.11f,.155f,.11f),suit)
+                        .localRotation=Quaternion.Euler(-72,0,0);
+                return;
+            }
+            Part("Crew body",root,PrimitiveType.Capsule,new(x,1.02f,-.53f),new(.38f,.30f,.30f),suit);
+            Part("Collar",root,PrimitiveType.Cylinder,new(x,1.302f,-.5f),new(.159f,.07f,.159f),visor);
+            for(int side=-1;side<=1;side+=2)
+            {
+                Part("Upper sleeve",root,PrimitiveType.Capsule,new(x+side*.16f,1.11f,-.491f),new(.116f,.147f,.116f),suit)
+                    .localRotation=Quaternion.Euler(-17,0,0);
+                Part("Shoulder belt",root,PrimitiveType.Cube,new(x+side*.083f,1.08f,-.39f),new(.051f,.382f,.031f),visor)
+                    .localRotation=Quaternion.Euler(-8,0,-side*7);
+            }
             Part("Rally helmet",root,PrimitiveType.Sphere,new Vector3(x,1.47f,-.49f),new Vector3(.26f,.29f,.27f),helmet);
-            Part("Helmet visor",root,PrimitiveType.Cube,new Vector3(x,1.49f,-.365f),new Vector3(.205f,.09f,.055f),visor);
+            Part("Helmet visor",root,PrimitiveType.Sphere,new(x,1.49f,-.416f),new(.26f,.112f,.171f),visor);
         }
 
         public void Update()
@@ -112,7 +132,7 @@ namespace WrongWay
                 PlaceArm(arms[i],new Vector3(-.38f+side*.15f,1.05f,-.48f),grip);
                 var tabletGrip = root.InverseTransformPoint(tablet.TransformPoint(new Vector3(.26f*side,-.085f,-.022f)));
                 navigatorGloves[i].localPosition = tabletGrip;
-                PlaceArm(navigatorArms[i], new Vector3(.43f+side*.16f,1.03f,-.39f), tabletGrip);
+                PlaceArm(navigatorArms[i], new Vector3(.43f+side*.16f,1.03f,-.47f), tabletGrip);
             }
             UpdateMap();
         }
@@ -178,8 +198,8 @@ namespace WrongWay
 
         private static void PlaceArm(Transform arm, Vector3 shoulder, Vector3 grip)
         {
-            var delta=grip-shoulder;
-            arm.localPosition=(shoulder+grip)*.5f;
+            var delta=Vector3.MoveTowards(grip,shoulder,.035f)-shoulder;
+            arm.localPosition=shoulder+delta*.5f;
             arm.localRotation=Quaternion.LookRotation(delta);
             arm.localScale=new Vector3(.085f,.09f,delta.magnitude);
         }
