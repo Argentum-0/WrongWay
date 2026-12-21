@@ -18,6 +18,17 @@ namespace WrongWay
         public Rigidbody Body { get; private set; }
         public float Throttle { get; private set; }
         public float Steering { get; private set; }
+        public event System.Action Impact;
+        private void OnCollisionEnter(Collision hit)
+        {
+            if (Replica || hit.relativeVelocity.sqrMagnitude < 36) return;
+            for (int i = 0; i < hit.contactCount; i++)
+            {
+                if (Mathf.Abs(Vector3.Dot(hit.relativeVelocity, hit.GetContact(i).normal)) < 6) continue;
+                Impact?.Invoke();
+                break;
+            }
+        }
         private AudioSource engine;
         private void Awake()
         {

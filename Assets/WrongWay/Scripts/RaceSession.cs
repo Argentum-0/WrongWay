@@ -22,6 +22,33 @@ namespace WrongWay
         public float LateralDistance { get; private set; }
         public float Progress => Mathf.Clamp01(Travelled / finishDistance);
         private float offTrack;
+        public int DropId { get; private set; }
+        public bool MapDown { get; private set; }
+        public bool Raised { get; private set; }
+        public int PickupId { get; private set; }
+        public bool Wiping { get; private set; }
+
+        public void Impact()
+        {
+            if (car.Replica || State != RaceState.Running || MapDown) return;
+            DropId++;
+            MapDown = true;
+            Raised = false;
+        }
+
+        public void NavigatorInput(bool raised, int pickup)
+        {
+            if (pickup == DropId) MapDown = false;
+            Raised = raised && !MapDown;
+        }
+
+        public void ReadStage(int id, bool down, bool wiping)
+        {
+            DropId = id;
+            MapDown = down;
+            Wiping = wiping;
+        }
+
         private CrewVisuals crew;
         private CockpitLook look;
         public void ReceiveLook(Vector2 angles) => crew?.SetPartnerLook(angles);
@@ -46,12 +73,13 @@ namespace WrongWay
             if (ui.hudPanel.transform.Find("Controls") is Transform controls)
             {
                 bool online = CoopSession.Current != null && CoopSession.Current.Online;
-                var role = car.Replica ? "NAVIGATOR   /   TABLET GPS" : "WASD / ARROWS   DRIVE     SPACE   BRAKE";
+                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD DRIVE   SPACE BRAKE   F WIPERS   RMB CENTER";
                 controls.GetComponent<TMPro.TMP_Text>().text =
-                    role + "     MOUSE   LOOK     RMB   CENTER     ESC   " + (online ? "LEAVE" : "PAUSE");
+                    role + "     MOUSE LOOK     ESC   " + (online ? "LEAVE" : "PAUSE");
             }
             if (path != null)
             {
+                car.Impact += Impact;
                 crew = new CrewVisuals(this,car.Replica);
                 look = new CockpitLook(Camera.main.transform,car.Replica);
             }
@@ -76,9 +104,18 @@ namespace WrongWay
         private void LateUpdate()
         {
             look?.Update(State);
+            if (State == RaceState.Running || State == RaceState.Countdown)
+            {
+                if (car.Replica)
+                {
+                    if (MapDown && Keyboard.current?.eKey.wasPressedThisFrame == true) PickupId = DropId;
+                    Raised = !MapDown && Mouse.current?.rightButton.isPressed == true;
+                }
+                else if (Keyboard.current?.fKey.wasPressedThisFrame == true) Wiping = !Wiping;
+            }
             if (look != null && CoopSession.Current != null)
-                CoopSession.Current.SendLook(look.Angles);
-            crew?.Update();
+                CoopSession.Current.SendLook(look.Angles, this);
+            crew?.Update(this);
         }
 
         private void OnApplicationFocus(bool focused)
@@ -154,8 +191,9 @@ namespace WrongWay
         }
         public void ApplyVision()
         {
-            if (visionVolume != null && visionVolume.profile.TryGet<DepthOfField>(out var depth)) depth.active = !car.Replica && PlayerPrefs.GetInt("LimitedVision", 0) == 1;
+            if (visionVolume != null && visionVolume.profile.TryGet<DepthOfField>(out var depth)) depth.active = !car.Replica &&
+                    ((CoopSession.Current != null && CoopSession.Current.Online) || PlayerPrefs.GetInt("LimitedVision", 0) == 1);
         }
-        private void OnDestroy() { crew?.Dispose(); Time.timeScale = 1; }
+        private void OnDestroy() { if (car != null) car.Impact -= Impact; crew?.Dispose(); Time.timeScale = 1; }
     }
 }
