@@ -7,12 +7,15 @@ namespace WrongWay
     internal sealed partial class CrewVisuals
     {
         private readonly Transform root;
-        private readonly Transform wheel;
-        private readonly Transform[] arms = new Transform[2];
-        private readonly Transform[] gloves = new Transform[2];
+        private readonly DriverCockpit cockpit;
+        private readonly Transform partnerHead;
+        private readonly Quaternion neutralHead;
+        private readonly bool navigatorView;
+        private Vector2? partnerLook;
         private readonly Transform tablet;
-        private readonly Transform[] navigatorArms = new Transform[2];
-        private readonly Transform[] navigatorGloves = new Transform[2];
+        private readonly Paw[] driver = new Paw[2];
+        private readonly Paw[] navigatorPaws = new Paw[2];
+
         private readonly RectTransform marker;
         private readonly RawImage map;
         private readonly Vector2 mapMin;
@@ -22,30 +25,30 @@ namespace WrongWay
 
         public CrewVisuals(RaceSession race, bool navigator)
         {
-            var cockpit = race.car.GetComponentInChildren<DriverCockpit>();
-            wheel = cockpit.steeringWheel;
+            cockpit = race.car.GetComponentInChildren<DriverCockpit>();
             root = race.car.transform;
-            var suit = Material(new Color(.18f, .40f, .42f));
-            var passenger = Material(new Color(.65f, .29f, .13f));
-            var helmet = Material(new Color(.86f, .8f, .65f));
+            navigatorView = navigator;
+            var driverHead = Seat("Mole", -.38f, navigator, driver, .345f);
+            var navigatorHead = Seat("Beaver", .43f, !navigator, navigatorPaws, .30f);
+            partnerHead = navigator ? driverHead : navigatorHead;
+            neutralHead = partnerHead.localRotation;
             var visor = Material(new Color(.07f, .12f, .16f));
-            Seat(-.38f, suit, helmet, visor, navigator);
-            Seat(.43f, passenger, helmet, visor, !navigator);
-            for (int i = 0; i < 2; i++)
-            {
-                arms[i] = Part("Driver sleeve", root, PrimitiveType.Cube, Vector3.zero, Vector3.one, suit);
-                gloves[i] = Part("Driver glove", root, PrimitiveType.Sphere, Vector3.zero, new Vector3(.09f,.09f,.11f), visor);
-            }
             tablet = new GameObject("Navigator tablet").transform;
             tablet.SetParent(root, false);
             tablet.localPosition = new Vector3(.43f,1.11f,.02f);
             tablet.localRotation = Quaternion.Euler(23,0,0);
             Part("Tablet case", tablet, PrimitiveType.Cube, Vector3.zero, new Vector3(.55f,.39f,.035f), visor);
-            for (int i = 0; i < 2; i++)
+            BuildCabin(cockpit.transform);
+            if (!navigator)
             {
-                navigatorArms[i] = Part("Navigator sleeve", root, PrimitiveType.Cube, Vector3.zero, Vector3.one, passenger);
-                navigatorGloves[i] = Part("Navigator glove", root, PrimitiveType.Sphere, Vector3.zero, new Vector3(.085f,.11f,.09f), visor);
+                var cover = Material(new Color(.12f, .22f, .22f));
+                var binding = Material(new Color(.86f, .54f, .19f));
+                Part("Folio cover", tablet, PrimitiveType.Cube, new(0,0,-.024f), new(.54f,.38f,.016f), cover);
+                Part("Folio spine", tablet, PrimitiveType.Cube, new(-.247f,0,-.033f), new(.022f,.38f,.008f), binding);
+                Part("Folio clasp", tablet, PrimitiveType.Cube, new(.225f,0,-.034f), new(.09f,.055f,.01f), binding);
+                return;
             }
+
             var screen = new GameObject("GPS map", typeof(RectTransform), typeof(Canvas), typeof(RawImage));
             screen.transform.SetParent(tablet,false);
             screen.transform.localPosition = new Vector3(0,0,-.021f);
@@ -83,40 +86,90 @@ namespace WrongWay
             arrowTexture.SetPixels(pixels);
             arrowTexture.Apply();
             icon.texture = arrowTexture;
-
-            BuildCabin(cockpit.transform);
         }
 
-        private void Seat(float x, Material suit, Material helmet, Material visor, bool showHead)
+        public void SetPartnerLook(Vector2 angles)
         {
-            for(int side=-1;side<=1;side+=2)
+            partnerLook = new Vector2(Mathf.Clamp(angles.x, -32, 56), Mathf.Clamp(angles.y, -100, 100));
+        }
+
+        private Material Fur(string hex)
+        {
+            ColorUtility.TryParseHtmlString(hex, out var color);
+            var paint = Material(color);
+            paint.SetFloat("_Smoothness", .2f);
+            return paint;
+        }
+
+        private Transform Seat(string animal, float x, bool showHead, Paw[] paws, float segmentLength)
+        {
+            var model = Object.Instantiate(Resources.Load<GameObject>(animal), root, false);
+            model.transform.localPosition = new Vector3(x, 1.46f, -.53f);
+            // The camera is inside the local character's head.
+            var head = model.transform.Find("Head");
+            head.gameObject.SetActive(showHead);
+            var colors = new System.Collections.Generic.Dictionary<string, Material>();
+            foreach (var mesh in model.GetComponentsInChildren<MeshRenderer>())
             {
-                float leg=x+side*.108f;
-                Part("Race suit thigh",root,PrimitiveType.Capsule,new(leg,.827f,-.245f),new(.165f,.297f,.165f),suit)
-                    .localRotation=Quaternion.Euler(80,0,0);
-                Part("Race suit shin",root,PrimitiveType.Capsule,new(leg,.717f,.118f),new(.132f,.205f,.132f),suit)
-                    .localRotation=Quaternion.Euler(-38,0,0);
+                var slots = mesh.sharedMaterials;
+                for (int i = 0; i < slots.Length; i++)
+                {
+                    var name = slots[i].name;
+                    if (!name.StartsWith("Fur_") || name.Length < 10) continue;
+                    if (!colors.TryGetValue(name, out var paint))
+                        colors[name] = paint = Fur("#" + name.Substring(4, 6));
+                    slots[i] = paint;
+                }
+                mesh.sharedMaterials = slots;
+                mesh.shadowCastingMode = ShadowCastingMode.Off;
             }
-            // Keep the local shoulders below the eye camera when looking down.
-            if (!showHead)
+
+            // Both exported bodies use coat and belly as their first two slots.
+            var body = model.transform.Find("Body").GetComponent<MeshRenderer>().sharedMaterials;
+            for (int i = 0; i < paws.Length; i++)
+                paws[i] = new Paw(root, x, i == 0 ? -1 : 1, segmentLength, body[0], body[1]);
+            return head;
+        }
+
+        private sealed class Paw
+        {
+            private readonly Transform upper, forearm, hand;
+            private readonly Vector3 shoulder;
+            private readonly float side;
+            private readonly float segmentLength;
+
+            public Paw(Transform parent, float seat, float side, float segmentLength, Material fur, Material pad)
             {
-                Part("Lap",root,PrimitiveType.Sphere,new(x,.88f,-.585f),new(.415f,.296f,.358f),suit);
-                for(int side=-1;side<=1;side+=2)
-                    Part("Sleeve",root,PrimitiveType.Capsule,new(x+side*.164f,1.06f,-.576f),new(.11f,.155f,.11f),suit)
-                        .localRotation=Quaternion.Euler(-72,0,0);
-                return;
+                this.side = side;
+                this.segmentLength = segmentLength;
+                shoulder = new Vector3(seat + side * .184f, 1.104f, -.51f);
+                upper = Part("Upper arm", parent, PrimitiveType.Capsule, shoulder, Vector3.one, fur);
+                forearm = Part("Forearm", parent, PrimitiveType.Capsule, shoulder, Vector3.one, fur);
+                hand = Part("Paw", parent, PrimitiveType.Sphere, shoulder, new(.114f,.15f,.12f), pad);
+                Part("Thumb", hand, PrimitiveType.Sphere, new(-side*.36f,.15f,-.21f),
+                    new(.54f,.50f,.56f), pad);
             }
-            Part("Crew body",root,PrimitiveType.Capsule,new(x,1.02f,-.53f),new(.38f,.30f,.30f),suit);
-            Part("Collar",root,PrimitiveType.Cylinder,new(x,1.302f,-.5f),new(.159f,.07f,.159f),visor);
-            for(int side=-1;side<=1;side+=2)
+
+            public void Reach(Vector3 grip, Quaternion rotation)
             {
-                Part("Upper sleeve",root,PrimitiveType.Capsule,new(x+side*.16f,1.11f,-.491f),new(.116f,.147f,.116f),suit)
-                    .localRotation=Quaternion.Euler(-17,0,0);
-                Part("Shoulder belt",root,PrimitiveType.Cube,new(x+side*.083f,1.08f,-.39f),new(.051f,.382f,.031f),visor)
-                    .localRotation=Quaternion.Euler(-8,0,-side*7);
+                // Fold the elbow down and out as the grip approaches the shoulder.
+                var reach = grip - shoulder;
+                var bend = Vector3.ProjectOnPlane(new Vector3(side * .75f, -1, 0), reach).normalized;
+                float offset = Mathf.Sqrt(Mathf.Max(0, segmentLength * segmentLength - reach.sqrMagnitude * .25f));
+                var elbow = shoulder + reach*.5f + bend*offset;
+                Segment(upper, shoulder, elbow, .134f);
+                Segment(forearm, elbow, grip, .112f);
+                hand.localPosition = grip;
+                hand.localRotation = rotation;
             }
-            Part("Rally helmet",root,PrimitiveType.Sphere,new Vector3(x,1.47f,-.49f),new Vector3(.26f,.29f,.27f),helmet);
-            Part("Helmet visor",root,PrimitiveType.Sphere,new(x,1.49f,-.416f),new(.26f,.112f,.171f),visor);
+
+            private static void Segment(Transform segment, Vector3 start, Vector3 end, float width)
+            {
+                var axis = end - start;
+                segment.localPosition = (start + end)*.5f;
+                segment.localRotation = Quaternion.FromToRotation(Vector3.up, axis);
+                segment.localScale = new Vector3(width, (axis.magnitude + width)*.5f, width);
+            }
         }
 
         public void Update()
@@ -124,17 +177,26 @@ namespace WrongWay
             float movement = Mathf.Sin(Time.time * 2.4f);
             tablet.localPosition = new Vector3(.43f,1.11f + movement * .005f,.02f);
             tablet.localRotation = Quaternion.Euler(23 + movement,0,0);
+            float turn = cockpit.car.Steering;
+            var angles = partnerLook ?? (navigatorView ? new Vector2(0, turn * 14) : new Vector2(16 + movement, 0));
+            var gaze = Quaternion.Euler(angles.x, angles.y, -turn * 3);
+            partnerHead.localRotation = Quaternion.Slerp(partnerHead.localRotation, gaze * neutralHead,
+                1 - Mathf.Exp(-18 * Time.deltaTime));
+
+            var wheel = cockpit.steeringWheel;
+            // Slide the paws around the circular rim before the driver's arms cross.
+            float steering = cockpit.WheelAngle;
+            var slide = Quaternion.AngleAxis(Mathf.Clamp(steering, -62, 62) - steering, Vector3.forward);
+            var gripRotation = Quaternion.Inverse(root.rotation) * wheel.rotation * slide;
             for(int i=0;i<2;i++)
             {
                 float side = i == 0 ? -1 : 1;
-                var grip = root.InverseTransformPoint(wheel.TransformPoint(new Vector3(side*.215f,.026f,-.025f)));
-                gloves[i].localPosition = grip;
-                PlaceArm(arms[i],new Vector3(-.38f+side*.15f,1.05f,-.48f),grip);
-                var tabletGrip = root.InverseTransformPoint(tablet.TransformPoint(new Vector3(.26f*side,-.085f,-.022f)));
-                navigatorGloves[i].localPosition = tabletGrip;
-                PlaceArm(navigatorArms[i], new Vector3(.43f+side*.16f,1.03f,-.47f), tabletGrip);
+                var point = wheel.TransformPoint(slide * new Vector3(side*.218f,.026f,-.025f));
+                driver[i].Reach(root.InverseTransformPoint(point), gripRotation);
+                var edge = tablet.TransformPoint(new Vector3(.26f*side,-.085f,-.022f));
+                navigatorPaws[i].Reach(root.InverseTransformPoint(edge), tablet.localRotation);
             }
-            UpdateMap();
+            if (navigatorView) UpdateMap();
         }
 
         private void UpdateMap()
@@ -194,14 +256,6 @@ namespace WrongWay
             renderer.sharedMaterial=material;
             renderer.shadowCastingMode=ShadowCastingMode.Off;
             return part.transform;
-        }
-
-        private static void PlaceArm(Transform arm, Vector3 shoulder, Vector3 grip)
-        {
-            var delta=Vector3.MoveTowards(grip,shoulder,.035f)-shoulder;
-            arm.localPosition=shoulder+delta*.5f;
-            arm.localRotation=Quaternion.LookRotation(delta);
-            arm.localScale=new Vector3(.085f,.09f,delta.magnitude);
         }
     }
 }

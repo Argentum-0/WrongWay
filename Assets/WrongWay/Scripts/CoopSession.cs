@@ -22,6 +22,9 @@ namespace WrongWay
         private ISession session;
         private bool busy, racing, leaving, trackReady, guestReady;
         private float nextSnapshot;
+        private float nextLook;
+        private RaceSession activeRace;
+        private const string Look = "WrongWay.CrewLook";
         private readonly LanDiscovery discovery = new();
         private bool local, localHost;
         private float joinDeadline;
@@ -92,6 +95,8 @@ namespace WrongWay
         private void RegisterMessages()
         {
             network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
+            network.CustomMessagingManager.RegisterNamedMessageHandler(Look, ReceiveLook);
+            nextLook = 0;
             if (network.IsServer)
             {
                 network.SceneManager.OnLoadEventCompleted += TrackLoaded;
@@ -191,6 +196,32 @@ namespace WrongWay
             foreach (ulong client in network.ConnectedClientsIds)
                 if (client != NetworkManager.ServerClientId)
                     network.CustomMessagingManager.SendNamedMessage(Snapshot, client, writer, NetworkDelivery.UnreliableSequenced);
+        }
+
+        public void SendLook(Vector2 angles)
+        {
+            if (!Online || Time.unscaledTime < nextLook) return;
+            nextLook = Time.unscaledTime + .05f;
+            using var writer = new FastBufferWriter(sizeof(float) * 2, Allocator.Temp);
+            writer.WriteValueSafe(angles);
+            if (network.IsServer)
+            {
+                foreach (var client in network.ConnectedClientsIds)
+                    if (client != NetworkManager.ServerClientId)
+                        network.CustomMessagingManager.SendNamedMessage(Look, client, writer, NetworkDelivery.UnreliableSequenced);
+            }
+            else
+                network.CustomMessagingManager.SendNamedMessage(Look, NetworkManager.ServerClientId, writer, NetworkDelivery.UnreliableSequenced);
+        }
+
+        private void ReceiveLook(ulong sender, FastBufferReader reader)
+        {
+            if (!Online || sender == network.LocalClientId || reader.Length - reader.Position != sizeof(float) * 2) return;
+            if (network.IsServer ? !network.ConnectedClients.ContainsKey(sender) : sender != NetworkManager.ServerClientId) return;
+            reader.ReadValueSafe(out Vector2 angles);
+            if (!float.IsFinite(angles.x) || !float.IsFinite(angles.y)) return;
+            if (activeRace == null) activeRace = FindFirstObjectByType<RaceSession>();
+            if (activeRace != null) activeRace.ReceiveLook(angles);
         }
 
         private void Receive(ulong sender, FastBufferReader reader)

@@ -24,6 +24,7 @@ namespace WrongWay
         private float offTrack;
         private CrewVisuals crew;
         private CockpitLook look;
+        public void ReceiveLook(Vector2 angles) => crew?.SetPartnerLook(angles);
         private Vector3 remotePosition;
         private Quaternion remoteRotation;
         private bool received;
@@ -74,8 +75,10 @@ namespace WrongWay
 
         private void LateUpdate()
         {
-            crew?.Update();
             look?.Update(State);
+            if (look != null && CoopSession.Current != null)
+                CoopSession.Current.SendLook(look.Angles);
+            crew?.Update();
         }
 
         private void OnApplicationFocus(bool focused)
