@@ -5,70 +5,35 @@ namespace WrongWay
 {
     public class TrackPath : MonoBehaviour
     {
-        // Points traced from the sketch, with the narrow hairpin widened for the car.
-        private static readonly Vector2[] Sketch =
-        {
-            new(101,85), new(210,85), new(251,98), new(280,132), new(273,221),
-            new(274,270), new(338,270), new(349,247), new(353,152), new(356,111),
-            new(391,104), new(406,127), new(400,226), new(401,277), new(435,287),
-            new(496,255), new(529,227), new(539,194), new(521,178), new(488,153),
-            new(492,120), new(512,101), new(578,101), new(618,113), new(648,151),
-            new(654,196), new(646,252), new(618,288), new(590,305), new(539,305),
-            new(506,318), new(485,343), new(483,447)
-        };
-
-        public const float RoadHalfWidth = 4.5f;
-        public float length = 600;
+        public const float RoadHalfWidth = 3f;
+        public float length { get; private set; } = 7510;
         private const float Runoff = 20;
-        private const float Step = 1;
         private Vector3[] samples;
-        private Mesh[] meshes;
+        private Mesh road, support;
+        private Material gravel;
+        private Texture2D grit;
         private Forest forest;
 
         private void Awake()
         {
             EnsureSamples();
-            if (transform.Find("RoadSurface") != null)
-            {
-                UpdateRoad();
-                forest = new Forest(this);
-            }
+            UpdateRoad();
+            forest = new Forest(this);
         }
+
+        public void UpdateForest(float distance) => forest?.Follow(distance);
 
         private void EnsureSamples()
         {
             if (samples != null) return;
-            var points = new List<Vector2> { Sketch[0] };
-            for (int i = 1; i < Sketch.Length - 1; i++)
+            var rows = Resources.Load<TextAsset>("Kailajarvi").text.Split('\n', System.StringSplitOptions.RemoveEmptyEntries);
+            length = rows.Length - 1;
+            samples = new Vector3[rows.Length];
+            float Number(string value) => float.Parse(value, System.Globalization.CultureInfo.InvariantCulture);
+            for (int i = 0; i < rows.Length; i++)
             {
-                var previous = Sketch[i - 1];
-                var corner = Sketch[i];
-                var next = Sketch[i + 1];
-                float trim = Mathf.Min(29, .49f * Mathf.Min((corner - previous).magnitude, (next - corner).magnitude));
-                var entry = Vector2.MoveTowards(corner, previous, trim);
-                var exit = Vector2.MoveTowards(corner, next, trim);
-                for (int j = 0; j <= 12; j++)
-                {
-                    float t = j / 12f;
-                    points.Add(Vector2.Lerp(Vector2.Lerp(entry, corner, t), Vector2.Lerp(corner, exit, t), t));
-                }
-            }
-            points.Add(Sketch[Sketch.Length - 1]);
-
-            var distances = new float[points.Count];
-            for (int i = 1; i < points.Count; i++)
-                distances[i] = distances[i - 1] + Vector2.Distance(points[i - 1], points[i]);
-            float sourceLength = distances[distances.Length - 1];
-            float scale = length / sourceLength;
-            samples = new Vector3[Mathf.CeilToInt(length / Step) + 1];
-            int segment = 1;
-            for (int i = 0; i < samples.Length; i++)
-            {
-                float target = Mathf.Min(sourceLength, i * Step / scale);
-                while (segment < points.Count - 1 && distances[segment] < target) segment++;
-                float t = Mathf.InverseLerp(distances[segment - 1], distances[segment], target);
-                var offset = (Vector2.Lerp(points[segment - 1], points[segment], t) - points[0]) * scale;
-                samples[i] = new Vector3(offset.y, 0, offset.x);
+                var values = rows[i].Split(',');
+                samples[i] = new Vector3(Number(values[0]), Number(values[1]), Number(values[2]));
             }
         }
 
@@ -78,8 +43,8 @@ namespace WrongWay
             if (distance < 0) return samples[0] + Vector3.forward * distance;
             if (distance >= length)
                 return samples[samples.Length - 1] + (samples[samples.Length - 1] - samples[samples.Length - 2]).normalized * (distance - length);
-            int i = Mathf.FloorToInt(distance / Step);
-            return Vector3.Lerp(samples[i], samples[i + 1], (distance - i * Step) / Mathf.Min(Step, length - i * Step));
+            int i = Mathf.FloorToInt(distance);
+            return Vector3.Lerp(samples[i], samples[i + 1], distance - i);
         }
 
         public Vector3 Direction(float distance) => (Point(distance + .5f) - Point(distance - .5f)).normalized;
@@ -87,7 +52,7 @@ namespace WrongWay
         public void Project(Vector3 position, float previous, out float distance, out float lateral)
         {
             // Limit matching to the current stretch so an adjacent hairpin cannot skip progress.
-            position.y = 0;
+
             float best = float.PositiveInfinity;
             distance = previous;
             int start = Mathf.Max(-(int)Runoff, Mathf.FloorToInt(previous - 12));
@@ -96,6 +61,8 @@ namespace WrongWay
             {
                 var a = Point(i);
                 var delta = Point(i + 1) - a;
+                a.y = position.y;
+                delta.y = 0;
                 float t = Mathf.Clamp01(Vector3.Dot(position - a, delta) / delta.sqrMagnitude);
                 float square = (position - a - delta * t).sqrMagnitude;
                 if (square >= best) continue;
@@ -107,27 +74,47 @@ namespace WrongWay
 
         private void UpdateRoad()
         {
-            meshes = new[]
+            var surface = transform.Find("RoadSurface");
+            road = Ribbon(RoadHalfWidth);
+            surface.GetComponent<MeshFilter>().sharedMesh = road;
+            // A continuous strip supports the wheels across both verges.
+            support = Ribbon(13);
+            surface.GetComponent<MeshCollider>().sharedMesh = support;
+            var renderer = surface.GetComponent<MeshRenderer>();
+            gravel = renderer.material;
+            gravel.color = new Color(.73f,.62f,.48f);
+            gravel.SetFloat("_Smoothness",.05f);
+            grit = new Texture2D(256,256,TextureFormat.RGBA32,true);
+            var rng = new System.Random(7510);
+            var texels = new Color32[256*256];
+            for(int i=0;i<texels.Length;i++)
             {
-                SetRibbon("RoadSurface", -RoadHalfWidth, RoadHalfWidth, 0),
-                SetRibbon("LeftEdge", -4.25f, -4.12f, .018f),
-                SetRibbon("RightEdge", 4.12f, 4.25f, .018f)
-            };
-            int dash = 0, post = 0, reflector = 0;
+                float x=(i%256)/256f, y=(i/256)/256f;
+                float variation = .66f + .24f*Mathf.PerlinNoise(x*14,y*14) + (float)rng.NextDouble()*.24f;
+                if(rng.Next(24)==0) variation *= .55f;
+                texels[i] = new Color(variation,variation,variation,1);
+            }
+            grit.SetPixels32(texels);
+            grit.Apply(true,true);
+            gravel.SetTexture("_BaseMap",grit);
+            int post = 0, reflector = 0;
             foreach (Transform child in transform)
             {
                 switch (child.name)
                 {
                     case "CenterDash":
-                        Place(child, dash++ * 12 - 18, 0, .025f);
+                    case "LeftEdge":
+                    case "RightEdge":
+                    case "WideGround":
+                        child.gameObject.SetActive(false);
                         break;
                     case "RoadPost":
                         int p = post++;
-                        Place(child, 12 + p / 2 * 23, p % 2 == 0 ? -5.2f : 5.2f, .5f);
+                        Place(child, 12 + p / 2 * 148, p % 2 == 0 ? -(RoadHalfWidth + .7f) : (RoadHalfWidth + .7f), .5f);
                         break;
                     case "Reflector":
                         int r = reflector++;
-                        Place(child, 11.91f + r / 2 * 23, r % 2 == 0 ? -5.2f : 5.2f, .84f);
+                        Place(child, 11.91f + r / 2 * 148, r % 2 == 0 ? -(RoadHalfWidth + .7f) : (RoadHalfWidth + .7f), .84f);
                         break;
                     case "BendMarker":
                         child.gameObject.SetActive(false);
@@ -146,19 +133,22 @@ namespace WrongWay
             item.SetPositionAndRotation(Point(distance) + rotation * new Vector3(offset, height, 0), rotation);
         }
 
-        private Mesh SetRibbon(string name, float left, float right, float height)
+        private Mesh Ribbon(float halfWidth)
         {
             int count = Mathf.CeilToInt(length + 2 * Runoff) + 1;
             var vertices = new Vector3[count * 2];
+            var uv = new Vector2[vertices.Length];
             var triangles = new int[(count - 1) * 6];
             for (int i = 0; i < count; i++)
             {
                 float s = i - Runoff;
-                var center = Point(s) + Vector3.up * height;
-                var across = Vector3.Cross(Vector3.up, Direction(s));
+                var center = Point(s);
+                var across = Vector3.Cross(Vector3.up, Direction(s)).normalized;
                 int a = i * 2;
-                vertices[a] = center + across * left;
-                vertices[a + 1] = center + across * right;
+                vertices[a] = center - across * halfWidth;
+                vertices[a + 1] = center + across * halfWidth;
+                uv[a] = new Vector2(0,s/6);
+                uv[a+1] = new Vector2(RoadHalfWidth/3,s/6);
                 if (i == count - 1) continue;
                 int k = i * 6;
                 triangles[k] = a;
@@ -168,20 +158,19 @@ namespace WrongWay
                 triangles[k + 4] = a + 2;
                 triangles[k + 5] = a + 3;
             }
-            var mesh = new Mesh { name = name + " · Sketch Route", vertices = vertices, triangles = triangles };
+            var mesh = new Mesh { name = "Kailajärvi", vertices = vertices, uv = uv, triangles = triangles };
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
-            var surface = transform.Find(name);
-            surface.GetComponent<MeshFilter>().sharedMesh = mesh;
-            if (surface.TryGetComponent<MeshCollider>(out var collider)) collider.sharedMesh = mesh;
             return mesh;
         }
 
         private void OnDestroy()
         {
             forest?.Dispose();
-            if (meshes == null) return;
-            foreach (var mesh in meshes) Destroy(mesh);
+            Destroy(road);
+            Destroy(support);
+            Destroy(gravel);
+            Destroy(grit);
         }
     }
 }

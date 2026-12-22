@@ -18,6 +18,11 @@ namespace WrongWay
             AudioListener.volume = PlayerPrefs.GetFloat("MasterVolume", 0.65f);
             if (isMenu)
             {
+                foreach(var label in GetComponentsInChildren<TMP_Text>(true))
+                {
+                    if(label.text.Contains("SWITCHBACKS")) label.text="01   /   KAILAJÄRVI\n7.51 KM   /   GRAVEL";
+                    if(label.text.Contains("ONE STRAIGHT")) label.text="FINLAND   /   JÄMSÄ";
+                }
                 play.onClick.AddListener(() => SceneManager.LoadScene("StraightTrack"));
                 settings.onClick.AddListener(() => { homePanel.SetActive(false); settingsPanel.SetActive(true); });
                 settingsBack.onClick.AddListener(() => { settingsPanel.SetActive(false); homePanel.SetActive(true); PlayerPrefs.Save(); });
@@ -47,7 +52,11 @@ namespace WrongWay
             int tenths = Mathf.FloorToInt(race.Elapsed * 10);
             string stopwatch = $"{tenths / 600:00}:{tenths / 10 % 60:00}.{tenths % 10}";
             timer.text = stopwatch;
-            distance.text = Mathf.Max(0, Mathf.CeilToInt(race.finishDistance - race.Travelled)) + " M TO FINISH";
+            if (race.car.Replica || race.path == null)
+                distance.SetText("{0} M TO FINISH", Mathf.Max(0, Mathf.CeilToInt(race.finishDistance - race.Travelled)));
+            else
+                distance.SetText(race.car.Reversing ? "R    /    {1} RPM" : "GEAR {0}    /    {1} RPM",
+                    race.car.Gear+1, 100*Mathf.Round(race.car.EngineState.x/100));
             progress.value = race.Progress;
             countdown.gameObject.SetActive(race.State == RaceState.Countdown);
             countdown.text = Mathf.CeilToInt(race.Countdown).ToString();

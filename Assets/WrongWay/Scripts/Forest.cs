@@ -9,7 +9,7 @@ namespace WrongWay
     {
         const int Patch = 16;
         const float Verge = TrackPath.RoadHalfWidth;
-        readonly System.Random random = new(472901);
+        System.Random random = new(472901);
         readonly List<Mesh> patches = new();
         readonly List<Vector3> vertices = new(36000);
         readonly List<Vector3> normals = new(36000);
@@ -18,7 +18,14 @@ namespace WrongWay
         readonly Material material;
         readonly Vector3 up = Vector3.up;
         readonly float[,] distance;
-        readonly int startX, startZ;
+        int startX, startZ;
+        readonly TrackPath track;
+        readonly float[,] levels;
+        readonly Dictionary<Vector2Int,List<int>> nearby = new();
+        readonly Dictionary<Vector2Int,GameObject> active = new();
+        readonly List<Vector2Int> retired = new();
+        bool initialized;
+        Vector2Int last = new(int.MinValue,int.MinValue);
         readonly Transform root;
         readonly Vector3[] a = new Vector3[12], b = new Vector3[12];
 
@@ -52,46 +59,78 @@ namespace WrongWay
 
         public Forest(TrackPath path) : this(path.transform)
         {
-            var bounds = new Bounds(path.Point(0), Vector3.zero);
-            var route = new List<Vector3>();
-            for(int i=-20; i<=path.length+20; i++)
+            track = path;
+            distance = new float[Patch+1,Patch+1];
+            levels = new float[Patch+1,Patch+1];
+            // Index short road segments once. Only build terrain beside the current car.
+            for(int i=-20;i<path.length+20;i+=5)
             {
-                var p = path.Point(i);
-                bounds.Encapsulate(p);
-                route.Add(p);
-            }
-            startX = Mathf.FloorToInt(bounds.min.x)-64;
-            startZ = Mathf.FloorToInt(bounds.min.z)-64;
-            int width = Mathf.CeilToInt((bounds.size.x+130)/Patch)*Patch;
-            int depth = Mathf.CeilToInt((bounds.size.z+130)/Patch)*Patch;
-            // Build once from the whole route, including neighbouring bends and runoff.
-            distance = new float[width+1,depth+1];
-            for(int i=0;i<=width;i++)
-                for(int j=0;j<=depth;j++) distance[i,j]=48*48;
-            foreach(var p in route)
-            {
-                float x = p.x-startX, z = p.z-startZ;
-                for(int i=(int)x-48;i<=(int)x+48;i++)
-                    for(int j=(int)z-48;j<=(int)z+48;j++)
+                var cell = Cell(path.Point(i));
+                for(int dx=-5;dx<=5;dx++)
+                    for(int dz=-5;dz<=5;dz++)
                     {
-                        float d = (i-x)*(i-x)+(j-z)*(j-z);
-                        if(d<distance[i,j]) distance[i,j]=d;
+                        var key = cell + new Vector2Int(dx,dz);
+                        if (!nearby.TryGetValue(key,out var list)) nearby.Add(key,list=new List<int>());
+                        list.Add(i);
                     }
             }
-            for(int i=0;i<=width;i++)
-                for(int j=0;j<=depth;j++) distance[i,j]=Mathf.Sqrt(distance[i,j]);
+            Follow(0);
+            initialized=true;
+        }
 
-            // Keep the existing physics surface, including the shoulders of the last bend.
-            var ground = path.transform.Find("Ground");
-            if(ground)
+        static Vector2Int Cell(Vector3 p) => new(Mathf.FloorToInt(p.x/Patch), Mathf.FloorToInt(p.z/Patch));
+
+        public void Follow(float progress)
+        {
+            var cell = Cell(track.Point(progress));
+            if (cell==last) return;
+            int budget=3;
+            retired.Clear();
+            foreach(var pair in active)
+                if(Mathf.Abs(pair.Key.x-cell.x)>8 || Mathf.Abs(pair.Key.y-cell.y)>8)
+                    retired.Add(pair.Key);
+            foreach(var key in retired)
             {
-                ground.GetComponent<MeshRenderer>().enabled=false;
-                ground.localPosition = new Vector3(bounds.center.x,-.3f,bounds.center.z);
-                ground.localScale = new Vector3(bounds.size.x+90,.5f,bounds.size.z+90);
+                var obj=active[key];
+                var mesh=obj.GetComponent<MeshFilter>().sharedMesh;
+                patches.Remove(mesh);
+                Object.Destroy(mesh);
+                Object.Destroy(obj);
+                active.Remove(key);
             }
-            for(int x=startX;x<startX+width;x+=Patch)
-                for(int z=startZ;z<startZ+depth;z+=Patch)
-                    BuildPatch(x,z);
+            for(int dx=-7;dx<=7;dx++)
+                for(int dz=-7;dz<=7;dz++)
+                {
+                    var key=cell+new Vector2Int(dx,dz);
+                    if(active.ContainsKey(key)||!nearby.TryGetValue(key,out var list)) continue;
+                    startX=key.x*Patch;
+                    startZ=key.y*Patch;
+                    random=new System.Random(unchecked(472901+startX*73856093+startZ*19349663));
+                    for(int i=0;i<=Patch;i++)
+                        for(int j=0;j<=Patch;j++) distance[i,j]=float.MaxValue;
+                    foreach(int k in list)
+                    {
+                        var a=track.Point(k);
+                        var v=track.Point(k+5)-a;
+                        float inverse=1/(v.x*v.x+v.z*v.z);
+                        for(int i=0;i<=Patch;i++)
+                            for(int j=0;j<=Patch;j++)
+                            {
+                                float x=startX+i-a.x, z=startZ+j-a.z;
+                                float t=Mathf.Clamp01((x*v.x+z*v.z)*inverse);
+                                x-=t*v.x; z-=t*v.z;
+                                float d=x*x+z*z;
+                                if(d>=distance[i,j]) continue;
+                                distance[i,j]=d;
+                                levels[i,j]=a.y+t*v.y;
+                            }
+                    }
+                    for(int i=0;i<=Patch;i++)
+                        for(int j=0;j<=Patch;j++) distance[i,j]=Mathf.Sqrt(distance[i,j]);
+                    BuildPatch(startX,startZ);
+                    if(initialized && --budget==0) return;
+                }
+            last=cell;
         }
 
         float Clearance(float x,float z)
@@ -102,10 +141,18 @@ namespace WrongWay
                 Mathf.Lerp(distance[i,j+1],distance[i+1,j+1],x-i),z-j);
         }
 
-        static float Height(float x,float z,float d)
+        float Height(float x,float z,float d)
         {
             float hills = .22f + Noise(x,z,.046f)*.8f + Noise(x,z,.13f)*.16f;
-            return -.043f + Mathf.Max(0,d-7.4f)*hills*(.14f+.32f*Mathf.SmoothStep(0,1,(d-15)/32));
+            float baseY=0;
+            if(levels!=null)
+            {
+                float u=x-startX, v=z-startZ;
+                int i=Mathf.Min((int)u,Patch-1), j=Mathf.Min((int)v,Patch-1);
+                baseY=Mathf.Lerp(Mathf.Lerp(levels[i,j],levels[i+1,j],u-i),
+                    Mathf.Lerp(levels[i,j+1],levels[i+1,j+1],u-i),v-j);
+            }
+            return baseY - .065f + Mathf.Max(0,d-7.4f)*hills*(.14f+.32f*Mathf.SmoothStep(0,1,(d-15)/32));
         }
 
         void BuildPatch(int x,int z)
@@ -115,14 +162,14 @@ namespace WrongWay
                 for(int j=z;j<z+Patch;j++)
                 {
                     float d=distance[i-startX,j-startZ];
-                    if(d<2.7f) continue;
+                    if(d<Verge-1.6f) continue;
                     var p=Ground(i,j); var q=Ground(i,j+1); var r=Ground(i+1,j+1); var s=Ground(i+1,j);
                     var moss=Color.Lerp(Tint(0x425539),Tint(0x9ba94d),Noise(i,j,.14f));
                     var soil=Color.Lerp(Tint(0x997758),Tint(0xc7a978),R());
-                    Color c=Color.Lerp(soil,moss,Mathf.Clamp01(d-4.8f+R(-.55f,.55f)));
+                    Color c=Color.Lerp(soil,moss,Mathf.Clamp01(d-Verge-.3f+R(-.55f,.55f)));
                     c*=Mathf.Lerp(1,.65f,Mathf.InverseLerp(6,13,d));
                     Tri(p,q,r,c); Tri(p,r,s,c*R(.93f,1.06f));
-                    if(d<4 || d>18) continue;
+                    if(d<Verge-.5f || d>18) continue;
                     for(int k=0;k<3;k++)
                     {
                         float u=i+R(),v=j+R(),gap=Clearance(u,v);
@@ -130,7 +177,7 @@ namespace WrongWay
                         var spot=new Vector3(u,Height(u,v,gap)-.035f,v);
                         float t=R();
                         float patch=Noise(u,v,.19f);
-                        if(gap<5.65f)
+                        if(gap<Verge+1.15f)
                         {
                             if(t<.33f) Stone(spot,R(.07f,.21f));
                             else if(t<.53f) Grass(spot,.2f);
@@ -173,6 +220,7 @@ namespace WrongWay
             mesh.UploadMeshData(true);
             patches.Add(mesh);
             var obj=new GameObject("Grove",typeof(MeshFilter),typeof(MeshRenderer));
+            if(track!=null) active.Add(new Vector2Int(x/Patch,z/Patch),obj);
             obj.transform.SetParent(root,false);
             obj.GetComponent<MeshFilter>().sharedMesh=mesh;
             obj.GetComponent<MeshRenderer>().sharedMaterial=material;

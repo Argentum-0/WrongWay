@@ -13,7 +13,7 @@ namespace WrongWay
         public PrototypeUI ui;
         public Volume visionVolume;
         public TrackPath path;
-        public float finishDistance = 600;
+        public float finishDistance = 7510;
         public RaceState State { get; private set; } = RaceState.Countdown;
         public float Elapsed { get; private set; }
         public float Countdown { get; private set; } = 3;
@@ -62,7 +62,7 @@ namespace WrongWay
             {
                 finishDistance = path.length;
                 var stageLabel = ui.hudPanel.transform.Find("Stage");
-                if (stageLabel != null) stageLabel.GetComponent<TMPro.TMP_Text>().text = "01  /  SWITCHBACKS";
+                if (stageLabel != null) stageLabel.GetComponent<TMPro.TMP_Text>().text = "01  /  KAILAJÄRVI";
             }
             car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
             if (car.Replica)
@@ -73,12 +73,13 @@ namespace WrongWay
             if (ui.hudPanel.transform.Find("Controls") is Transform controls)
             {
                 bool online = CoopSession.Current != null && CoopSession.Current.Online;
-                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD DRIVE   SPACE BRAKE   F WIPERS   RMB CENTER";
+                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD DRIVE   SPACE BRAKE   LSHIFT HANDBRAKE   F WIPERS   RMB CENTER";
                 controls.GetComponent<TMPro.TMP_Text>().text =
                     role + "     MOUSE LOOK     ESC   " + (online ? "LEAVE" : "PAUSE");
             }
             if (path != null)
             {
+                if (!car.Replica) DriverMap.Create(this);
                 car.Impact += Impact;
                 crew = new CrewVisuals(this,car.Replica);
                 look = new CockpitLook(Camera.main.transform,car.Replica);
@@ -143,6 +144,7 @@ namespace WrongWay
             {
                 path.Project(car.transform.position, Travelled, out float along, out float lateral);
                 Travelled = along; LateralDistance = lateral;
+                path.UpdateForest(along);
             }
             else { Travelled = car.transform.position.z; LateralDistance = Mathf.Abs(car.transform.position.x); }
             if (car.Replica)
@@ -161,7 +163,7 @@ namespace WrongWay
             {
                 Elapsed += Time.deltaTime;
                 offTrack = LateralDistance > (path != null ? TrackPath.RoadHalfWidth + 2 : 8) ? offTrack + Time.deltaTime : 0;
-                if (car.transform.position.y < -3 || offTrack > 2) Finish(false, "You left the course.");
+                if (car.transform.position.y < (path != null ? path.Point(Travelled).y : 0) - 3 || offTrack > 2) Finish(false, "You left the course.");
                 else if (Travelled >= finishDistance && LateralDistance <= (path != null ? TrackPath.RoadHalfWidth : 6)) Finish(true, "First stage complete.");
             }
             ui.UpdateRace(this, offTrack);

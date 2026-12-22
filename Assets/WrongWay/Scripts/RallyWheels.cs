@@ -25,7 +25,7 @@ namespace WrongWay
             for (int i = 0; i < hubs.Length; i++)
             {
                 var wheel = car.wheels[i];
-                var angle = car.Replica ? (i < 2 ? car.Steering * 22 : 0) : wheel.steerAngle;
+                var angle = car.Replica ? (i < 2 ? car.Steering * ArcadeCar.SteeringLock(car.SpeedKph) : 0) : wheel.steerAngle;
                 var hub = hubs[i];
                 hub.localRotation = Quaternion.Euler(0, angle, 0) * Quaternion.Euler(roll, 0, 0) * rest[i];
                 if (car.Replica) continue;

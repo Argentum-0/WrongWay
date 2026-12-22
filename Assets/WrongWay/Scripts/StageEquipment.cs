@@ -10,12 +10,12 @@ namespace WrongWay
         private readonly List<Transform> bodies = new();
         private readonly List<Transform> dirt = new();
         private readonly Transform[] blades = new Transform[2];
-        private readonly float[] pools = { 88, 247, 414, 535 };
+        private readonly float[] pools = { 950, 2810, 4890, 6730 };
         private float lift, drop, sway, sweep, previousDistance;
         private bool sweepingBack;
         private TMP_Text recover;
         private static readonly string[] Names = { "BARN", "MILL", "BUS", "TOWER", "FUEL", "BRIDGE" };
-        private static readonly float[] Stops = { 29, 112, 203, 298, 396, 508 };
+        internal static readonly float[] Stops = { 430, 1560, 2740, 4000, 5350, 6810 };
 
         private static TMP_Text Label(Transform parent, string text, Vector3 position, float size, Color color)
         {
@@ -90,8 +90,8 @@ namespace WrongWay
                 {
                     for (int j=-1;j<=1;j+=2)
                     {
-                        Box(5*j,1,0,.25f,.28f,8,red);
-                        for (int k=-4;k<=4;k+=2) Box(5*j,.6f,k,.25f,1.2f,.25f,paper);
+                        Box((TrackPath.RoadHalfWidth+.5f)*j,1,0,.25f,.28f,8,red);
+                        for (int k=-4;k<=4;k+=2) Box((TrackPath.RoadHalfWidth+.5f)*j,.6f,k,.25f,1.2f,.25f,paper);
                     }
                 }
                 Box(5.65f,1,-3.7f,.14f,2,.14f,ink);
@@ -105,7 +105,7 @@ namespace WrongWay
                 float distance = pools[i];
                 var rotation = Quaternion.LookRotation(path.Direction(distance));
                 var center = path.Point(distance) + rotation * new Vector3(PoolOffset(i),.035f,0);
-                Part("Mud puddle",path.transform,PrimitiveType.Sphere,center,new(5,.05f,4),mud).rotation = rotation;
+                Part("Mud puddle",path.transform,PrimitiveType.Sphere,center,new(3.6f,.05f,4),mud).rotation = rotation;
             }
 
             // The driver only gets the folded back of the sheet.
@@ -120,7 +120,7 @@ namespace WrongWay
             recover.gameObject.SetActive(false);
         }
 
-        private static float PoolOffset(int index) => index % 2 == 0 ? 1.4f : -1.4f;
+        private static float PoolOffset(int index) => index % 2 == 0 ? .9f : -.9f;
 
         private void DrawMap(TrackPath path)
         {
@@ -133,13 +133,17 @@ namespace WrongWay
                 int shade = random.Next(9) + (x%340 < 4 || y%336 < 3 ? 22 : 0);
                 pixels[i] = new Color32((byte)(249-shade),(byte)(230-shade),(byte)(183-shade),255);
             }
-            var bounds = new Bounds(path.Point(0),Vector3.zero);
-            for (int i=0;i<=path.length;i++) bounds.Encapsulate(path.Point(i));
-            float scale = Mathf.Min(880/bounds.size.z, 524/bounds.size.x);
+            var forward = path.Point(path.length);
+            forward.y=0;
+            forward.Normalize();
+            var across=Vector3.Cross(Vector3.up,forward);
+            Vector2 Flat(float d) => new(Vector3.Dot(path.Point(d),forward),-Vector3.Dot(path.Point(d),across));
+            Vector2 min=Vector2.zero,max=Vector2.zero;
+            for(int i=0;i<=path.length;i++) {var v=Flat(i); min=Vector2.Min(min,v); max=Vector2.Max(max,v);}
+            float scale=Mathf.Min(844/(max.x-min.x),468/(max.y-min.y));
             Vector2 Point(float distance)
             {
-                var p = path.Point(distance) - bounds.center;
-                return new Vector2(512 + p.z*scale,336 - p.x*scale);
+                return new Vector2(512,316)+(Flat(distance)-(min+max)*.5f)*scale;
             }
             void Dot(Vector2 p, int radius, Color32 color)
             {
@@ -246,8 +250,11 @@ namespace WrongWay
                 if ((previousDistance < distance) == (race.Travelled < distance)) continue;
                 var across = Vector3.Cross(Vector3.up,race.path.Direction(distance));
                 float lateral = Vector3.Dot(root.position-race.path.Point(distance),across);
-                if (Mathf.Abs(lateral-PoolOffset(i)) <= 2.5f)
+                if (Mathf.Abs(lateral-PoolOffset(i)) <= 1.8f)
+                {
+                    race.car.Sound.Splash();
                     foreach (var stain in dirt) stain.gameObject.SetActive(true);
+                }
             }
             previousDistance = race.Travelled;
             if (race.Wiping && sweep >= 1) sweepingBack = true;

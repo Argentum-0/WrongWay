@@ -100,8 +100,8 @@ public static class BuildPrototype
         Label(left.transform,"Eyebrow","RALLY / FIRST PROTOTYPE",new Vector2(0,256),new Vector2(390,32),17,Gold);
         Label(left.transform,"Title","WRONG\nWAY!",new Vector2(0,158),new Vector2(390,170),76,Cream);
         Label(left.transform,"Subtitle","ONE CAR. ONE STRAIGHT. LET'S GO.",new Vector2(0,48),new Vector2(390,32),15,Cream);
-        var host=ButtonAt(left.transform,"HostGame","HOST GAME  /  COMING LATER",new Vector2(0,-24)); host.interactable=false;
-        ui.play=ButtonAt(left.transform,"PlayOffline","PLAY OFFLINE",new Vector2(0,-94),true);
+        ButtonAt(left.transform,"HostGame","MULTIPLAYER",new Vector2(0,-94));
+        ui.play=ButtonAt(left.transform,"PlayOffline","PLAY OFFLINE",new Vector2(0,-24),true);
         ui.settings=ButtonAt(left.transform,"Settings","SETTINGS",new Vector2(0,-164)); ui.quit=ButtonAt(left.transform,"Quit","EXIT GAME",new Vector2(0,-234));
         Label(ui.homePanel.transform,"StageTag","01   /   THE STRAIGHT\n600 METRES  ·  45 SECONDS",new Vector2(330,-275),new Vector2(420,75),23,Ink);
         ui.settingsPanel=Panel(ui.transform,"SettingsPanel",Vector2.zero,new Vector2(1280,720),new Color(Ink.r,Ink.g,Ink.b,.97f));

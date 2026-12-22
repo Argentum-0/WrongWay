@@ -50,7 +50,7 @@ namespace WrongWay
             {
                 NetworkTransport = transport,
                 EnableSceneManagement = true,
-                ProtocolVersion = 3
+                ProtocolVersion = 4
             };
             network.OnClientConnectedCallback += Connected;
             network.OnClientDisconnectCallback += OnDisconnected;
@@ -189,6 +189,7 @@ namespace WrongWay
             writer.WriteValueSafe(race.car.transform.rotation);
             writer.WriteValueSafe(race.car.Steering);
             writer.WriteValueSafe(race.car.SpeedKph);
+            writer.WriteValueSafe(race.car.EngineState);
             writer.WriteValueSafe(race.Elapsed);
             writer.WriteValueSafe(race.Countdown);
             writer.WriteValueSafe((byte)race.State);
@@ -248,6 +249,8 @@ namespace WrongWay
             reader.ReadValueSafe(out Quaternion rotation);
             reader.ReadValueSafe(out float steering);
             reader.ReadValueSafe(out float speed);
+            reader.ReadValueSafe(out Vector3 engineState);
+            race.car.EngineState = engineState;
             reader.ReadValueSafe(out float elapsed);
             reader.ReadValueSafe(out float countdown);
             reader.ReadValueSafe(out byte state);
