@@ -45,6 +45,12 @@ namespace WrongWay
             ReadMouse(mouse);
         }
 
+        public void Shake(Vector3 kick)
+        {
+            // Keep camera shake separate from network gaze.
+            view.localRotation = Quaternion.Euler(pitch + 3*kick.z - 2*kick.y, yaw + kick.x, -3*kick.x);
+        }
+
         private void ReadMouse(Mouse mouse)
         {
             Rotate(mouse.delta.ReadValue(), navigator ? Keyboard.current?.cKey.wasPressedThisFrame == true : mouse.rightButton.wasPressedThisFrame);

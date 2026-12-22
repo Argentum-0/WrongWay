@@ -4,7 +4,7 @@ namespace WrongWay
 {
     internal sealed partial class CrewVisuals
     {
-        private void BuildCabin(Transform cockpit)
+        private void BuildCabin(Transform cockpit, RaceSession race)
         {
             var shell = Material(new Color(.075f,.105f,.12f));
             var panel = Material(new Color(.16f,.21f,.23f));
@@ -24,6 +24,13 @@ namespace WrongWay
                     new Vector3(width,axis.magnitude*.5f,width),paint);
                 tube.localRotation = Quaternion.FromToRotation(Vector3.up,axis);
             }
+
+            Box("Stereo",new(0,1.027f,.073f),new(.34f,.106f,.064f),shell);
+            Box("Stereo display",new(0,1.03f,.039f),new(.23f,.067f,.007f),inset);
+            for (int side = -1; side <= 1; side += 2)
+                Tube("Tuner",new(side*.14f,1.03f,.044f),new(side*.14f,1.03f,.018f),.042f,gold);
+            var screen = Label(cockpit,"FM",new(0,1.03f,.033f),.29f,new Color(1,.79f,.25f));
+            screen.gameObject.AddComponent<CarStereo>().Setup(race,screen);
 
             Box("Floor",new(0,.47f,-.25f),new(2,.11f,2.5f),shell);
             Box("Footwell",new(0,.77f,.64f),new(2,.61f,.15f),inset);

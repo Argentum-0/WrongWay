@@ -16,6 +16,8 @@ namespace WrongWay
         readonly List<Color32> colors = new(36000);
         readonly List<int> indices = new(36000);
         readonly Material material;
+        readonly int stage = -1;
+        readonly List<Vector3> clearings = new();
         readonly Vector3 up = Vector3.up;
         readonly float[,] distance;
         readonly int startX, startZ;
@@ -52,6 +54,13 @@ namespace WrongWay
 
         public Forest(TrackPath path) : this(path.transform)
         {
+            stage = RallyStage.Index;
+            // Keep the approach to each landmark free of large trees and rocks.
+            foreach (float stop in RallyStage.Current.Stops)
+            {
+                clearings.Add(path.Point(stop));
+                clearings.Add(path.Point(stop-8));
+            }
             var bounds = new Bounds(path.Point(0), Vector3.zero);
             var route = new List<Vector3>();
             for(int i=-20; i<=path.length+20; i++)
@@ -102,10 +111,22 @@ namespace WrongWay
                 Mathf.Lerp(distance[i,j+1],distance[i+1,j+1],x-i),z-j);
         }
 
-        static float Height(float x,float z,float d)
+        bool NearLandmark(Vector3 spot)
         {
+            spot.y = 0;
+            foreach (var center in clearings)
+                if ((spot-center).sqrMagnitude < 13*13) return true;
+            return false;
+        }
+
+        bool Marsh(float x,float z,float d) =>
+            (stage==2 || stage==3) && d>8 && d<24 && Noise(x,z,.073f)>.51f;
+
+        float Height(float x,float z,float d)
+        {
+            if (Marsh(x,z,d)) return -.13f;
             float hills = .22f + Noise(x,z,.046f)*.8f + Noise(x,z,.13f)*.16f;
-            return -.043f + Mathf.Max(0,d-7.4f)*hills*(.14f+.32f*Mathf.SmoothStep(0,1,(d-15)/32));
+            return -.043f + Mathf.Max(0,d-7.4f)*hills*(.14f+(stage>=4 ? .71f : .32f)*Mathf.SmoothStep(0,1,(d-15)/32));
         }
 
         void BuildPatch(int x,int z)
@@ -117,11 +138,27 @@ namespace WrongWay
                     float d=distance[i-startX,j-startZ];
                     if(d<2.7f) continue;
                     var p=Ground(i,j); var q=Ground(i,j+1); var r=Ground(i+1,j+1); var s=Ground(i+1,j);
-                    var moss=Color.Lerp(Tint(0x425539),Tint(0x9ba94d),Noise(i,j,.14f));
-                    var soil=Color.Lerp(Tint(0x997758),Tint(0xc7a978),R());
+                    var moss=Color.Lerp(Tint(0x39734a),Tint(0xa8c95d),Noise(i,j,.14f));
+                    var soil=Color.Lerp(Tint(0x997758),Tint(0xe7b879),R());
                     Color c=Color.Lerp(soil,moss,Mathf.Clamp01(d-4.8f+R(-.55f,.55f)));
                     c*=Mathf.Lerp(1,.65f,Mathf.InverseLerp(6,13,d));
                     Tri(p,q,r,c); Tri(p,r,s,c*R(.93f,1.06f));
+                    if (Marsh(i+.5f,j+.5f,d))
+                    {
+                        // A level surface intersects the sloping bank at its edges.
+                        var water = Color.Lerp(Tint(0x397978),Tint(0x8fd4d8),Noise(i,j,.22f));
+                        var corner = new Vector3(i,.015f,j);
+                        Tri(corner,corner+Vector3.forward,corner+Vector3.one-up,water);
+                        Tri(corner,corner+Vector3.one-up,corner+Vector3.right,water*.96f);
+                        if (R()<.28f)
+                        {
+                            var reed=corner+new Vector3(.5f,0,.5f);
+                            Grass(reed,.67f);
+                            Limb(reed,reed+up*.96f,.024f,.018f,Tint(0x39734a),4);
+                            Limb(reed+up*.81f,reed+up*1.1f,.05f,.042f,Tint(0x884227),5);
+                        }
+                        continue;
+                    }
                     if(d<4 || d>18) continue;
                     for(int k=0;k<3;k++)
                     {
@@ -151,7 +188,25 @@ namespace WrongWay
                 {
                     float u=i+R(.55f,3.45f),v=j+R(.55f,3.45f),d=Clearance(u,v);
                     var spot=new Vector3(u,Height(u,v,d)-.18f,v);
-                    if(d<7.6f) continue;
+                    if(d<7.6f || NearLandmark(spot) || Marsh(u,v,d)) continue;
+                    if(stage==0 && d<28)
+                    {
+                        if (R()<.45f) continue;
+                        Limb(spot,spot+up*2.7f,.24f,.13f,Tint(0x804832));
+                        var crown=spot+up*3;
+                        Clump(crown,new Vector3(1.9f,1.8f,1.9f),Tint(0x87ae45));
+                        for(int fruit=0;fruit<7;fruit++)
+                            Clump(crown+Radial(fruit*.9f)*1.58f+up*R(-.44f,.56f),
+                                Vector3.one*.17f,Tint(fruit%2==0?0xc86f45:0xf2c75c));
+                        continue;
+                    }
+                    if(stage>=4 && d>13 && d<40 && Noise(u,v,.039f)>.49f)
+                    {
+                        float height=R(3,7)+.27f*(d-13);
+                        Clump(spot+up*height*.22f,new Vector3(4,height,4),
+                            Color.Lerp(Tint(0x536064),Tint(0x998375),R()));
+                        continue;
+                    }
                     float grove=Noise(u,v,.047f);
                     if(d<21 && R()<.19f)
                     {
@@ -218,7 +273,7 @@ namespace WrongWay
             var lean=Radial(R(0,6.28f))*R(0,.63f);
             var bark=Tint(0x6e4936)*R(.68f,1.14f);
             Limb(p,p+up*h*.76f+lean*.76f,h*.018f,h*.006f,bark,far?4:7);
-            var pine=Color.Lerp(Tint(0x235d53),Tint(0x628336),R());
+            var pine=Color.Lerp(Tint(0x25452f),Tint(0x39734a),R());
             int layers=far?4:random.Next(5,8);
             int count=far?7:12;
             for(int k=0;k<layers;k++)
@@ -330,7 +385,7 @@ namespace WrongWay
 
         void Flowers(Vector3 p,float h)
         {
-            var petals=R()<.53f?Tint(0xff9929):Tint(0xfffbe2);
+            var petals=R()<.53f?Tint(0xf2c75c):Tint(0xfffbe2);
             for(int i=0;i<4;i++)
             {
                 var tip=p+Radial(i*2.4f)*.23f+up*(h+R(.04f,.24f));
