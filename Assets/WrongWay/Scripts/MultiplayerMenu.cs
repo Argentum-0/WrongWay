@@ -8,7 +8,7 @@ namespace WrongWay
 {
     public sealed partial class CoopSession
     {
-        private enum Page { Home, Multiplayer, Online, Code, Local, Search, IP, Waiting }
+        private enum Page { Home, Stages, Multiplayer, Online, Code, Local, Search, IP, Waiting }
         private PrototypeUI menu;
         private RectTransform panel;
         private readonly Button[] rows = new Button[3];
@@ -30,6 +30,8 @@ namespace WrongWay
                 (playRect.anchoredPosition,multiRect.anchoredPosition) = (multiRect.anchoredPosition,playRect.anchoredPosition);
         }
 
+        public void SelectStage() => Open(Page.Stages,Page.Home);
+
         private void Open(Page page, Page back = Page.Multiplayer)
         {
             if (panel != null)
@@ -44,6 +46,7 @@ namespace WrongWay
             panel.SetParent(menu.transform,false);
             panel.sizeDelta = new Vector2(600,550);
             panel.GetComponent<Image>().color = new Color(.07f,.13f,.16f);
+            if (page == Page.Stages) { Farm(back); return; }
             var title = Label(panel,"",216,36);
             message = Label(panel,"",150,18);
             message.richText = false;
@@ -66,7 +69,7 @@ namespace WrongWay
                     bool lan = page == Page.Local;
                     title.text = lan ? "LOCAL NETWORK" : "ONLINE";
                     Show(lan ? "SAME WI-FI OR ETHERNET" : "UNITY RELAY   /   INTERNET REQUIRED");
-                    Action("HOST GAME",62,() => Begin(lan,null));
+                    Action("HOST GAME",62,() => Open(Page.Stages,page));
                     if (lan) Action("FIND GAME",-10,() => Open(Page.Search,Page.Local));
                     Action(lan ? "JOIN BY IP" : "JOIN BY CODE",lan ? -82 : -10,
                         () => Open(lan ? Page.IP : Page.Code,page));

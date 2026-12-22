@@ -15,6 +15,7 @@ Shader "WrongWay/Forest"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT _SHADOWS_SOFT_LOW _SHADOWS_SOFT_MEDIUM _SHADOWS_SOFT_HIGH
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+            float4 _StageMist;
             struct Varyings {
                 float4 clip : SV_POSITION;
                 float3 world : TEXCOORD0;
@@ -29,7 +30,7 @@ Shader "WrongWay/Forest"
                 o.clip = TransformWorldToHClip(o.world);
                 o.albedo = SRGBToLinear(color.rgb);
                 o.normal = TransformObjectToWorldNormal(normal);
-                o.mist = smoothstep(10, 116, distance(o.world, _WorldSpaceCameraPos));
+                o.mist = smoothstep(_StageMist.w > 0 && _StageMist.x < 100 ? _StageMist.x : 10, _StageMist.w > 0 ? min(116,_StageMist.y) : 116, distance(o.world, _WorldSpaceCameraPos));
                 return o;
             }
             half4 Frag(Varyings i) : SV_Target
@@ -38,6 +39,7 @@ Shader "WrongWay/Forest"
                 half shadow = MainLightRealtimeShadow(TransformWorldToShadowCoord(i.world));
                 shadow = lerp(shadow, 1, GetMainLightShadowFade(i.world));
                 half3 sky = half3(.40,.49,.61) * (.72 + .28 * i.normal.y);
+                sky *= _StageMist.w > 0 ? _StageMist.z : 1;
                 half3 direct = sun.color * saturate(.16 + .84 * dot(i.normal,sun.direction)) * shadow;
                 return half4(lerp(i.albedo * (sky + direct), unity_FogColor.rgb, i.mist), 1);
             }

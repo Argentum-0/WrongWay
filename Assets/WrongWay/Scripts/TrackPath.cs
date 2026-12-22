@@ -6,7 +6,7 @@ namespace WrongWay
     public class TrackPath : MonoBehaviour
     {
         // Points traced from the sketch, with the narrow hairpin widened for the car.
-        private static readonly Vector2[] Sketch =
+        internal static readonly Vector2[] Original =
         {
             new(101,85), new(210,85), new(251,98), new(280,132), new(273,221),
             new(274,270), new(338,270), new(349,247), new(353,152), new(356,111),
@@ -38,12 +38,13 @@ namespace WrongWay
         private void EnsureSamples()
         {
             if (samples != null) return;
-            var points = new List<Vector2> { Sketch[0] };
-            for (int i = 1; i < Sketch.Length - 1; i++)
+            var sketch = RallyStage.Current.Route;
+            var points = new List<Vector2> { sketch[0] };
+            for (int i = 1; i < sketch.Length - 1; i++)
             {
-                var previous = Sketch[i - 1];
-                var corner = Sketch[i];
-                var next = Sketch[i + 1];
+                var previous = sketch[i - 1];
+                var corner = sketch[i];
+                var next = sketch[i + 1];
                 float trim = Mathf.Min(29, .49f * Mathf.Min((corner - previous).magnitude, (next - corner).magnitude));
                 var entry = Vector2.MoveTowards(corner, previous, trim);
                 var exit = Vector2.MoveTowards(corner, next, trim);
@@ -53,7 +54,7 @@ namespace WrongWay
                     points.Add(Vector2.Lerp(Vector2.Lerp(entry, corner, t), Vector2.Lerp(corner, exit, t), t));
                 }
             }
-            points.Add(Sketch[Sketch.Length - 1]);
+            points.Add(sketch[sketch.Length - 1]);
 
             var distances = new float[points.Count];
             for (int i = 1; i < points.Count; i++)
