@@ -13,7 +13,7 @@ namespace WrongWay
     {
         public const ushort GamePort = 7777;
         private const int BeaconPort = 47777;
-        private const string Prefix = "WrongWay/13/";
+        private const string Prefix = "WrongWay/14/";
         private readonly List<UdpClient> senders = new();
         private readonly List<string> addresses = new();
         private readonly Dictionary<string, (float time, string id)> lastSeen = new();

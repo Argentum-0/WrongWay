@@ -123,7 +123,7 @@ namespace WrongWay
             capture=AudioClip.Create("Radio test input",48000,2,48000,false);
             var tone=new float[96000];
             for(int i=0;i<48000;i++)
-                tone[2*i]=tone[2*i+1]=.27f*Mathf.Sin(2*Mathf.PI*(race.car.Replica ? 950 : 550)*i/48000);
+                tone[2*i]=tone[2*i+1]=.27f*Mathf.Sin(2*Mathf.PI*(race.IsNavigator ? 950 : 550)*i/48000);
             capture.SetData(tone,0);
 #else
             if (Microphone.devices.Length==0) { Fail(); return; }

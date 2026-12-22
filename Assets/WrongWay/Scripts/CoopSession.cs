@@ -16,11 +16,12 @@ namespace WrongWay
     {
         public static CoopSession Current { get; private set; }
         public bool Online => (local || session != null) && network.IsListening;
-        public bool Navigator => Online && !network.IsServer;
+        public bool Navigator => Online && seat == Seat.Navigator;
+        public bool IsGuest => Online && !network.IsServer;
         public bool WaitingForTrack => Online && network.IsServer && !trackReady;
         private NetworkManager network;
         private ISession session;
-        private bool busy, racing, leaving, trackReady, guestReady;
+        private bool busy, racing, leaving, trackReady, stageConfirmed;
         private float nextSnapshot;
         private float nextLook;
         private RaceSession activeRace;
@@ -30,7 +31,7 @@ namespace WrongWay
         private readonly LanDiscovery discovery = new();
         private bool local, localHost;
         private float joinDeadline;
-        private ulong? navigatorId;
+        private ulong? guestId;
         private TextMeshProUGUI message;
         private const string Snapshot = "WrongWay.RaceSnapshot";
         private static byte StageSelection => (byte)(RallyStage.Index + 16 * Career.Vehicle);
@@ -54,7 +55,7 @@ namespace WrongWay
             {
                 NetworkTransport = transport,
                 EnableSceneManagement = true,
-                ProtocolVersion = 13
+                ProtocolVersion = 14
             };
             network.OnClientConnectedCallback += Connected;
             network.OnClientDisconnectCallback += OnDisconnected;
@@ -86,7 +87,7 @@ namespace WrongWay
                     : await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
                 session.RemovedFromSession += Exit;
                 RegisterMessages();
-                Show(network.IsServer ? "DRIVER  /  CODE: " + session.Code : "NAVIGATOR  /  WAITING FOR DRIVER");
+                LobbyInfo("CODE   " + session.Code);
             }
             catch (Exception error)
             {
@@ -102,6 +103,8 @@ namespace WrongWay
             network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
             network.CustomMessagingManager.RegisterNamedMessageHandler(Look, ReceiveLook);
             nextLook = 0;
+            network.CustomMessagingManager.RegisterNamedMessageHandler(Choice, ReceiveChoice);
+            network.CustomMessagingManager.RegisterNamedMessageHandler(Retry, ReceiveRetry);
             if (network.IsServer)
             {
                 network.SceneManager.OnLoadEventCompleted += TrackLoaded;
@@ -109,7 +112,11 @@ namespace WrongWay
                 {
                     if (sender == NetworkManager.ServerClientId || !network.ConnectedClients.ContainsKey(sender)) return;
                     reader.ReadValueSafe(out byte selected);
-                    if (selected == StageSelection) guestReady = true;
+                    if (selected == StageSelection)
+                    {
+                        guestId = sender;
+                        LinkLobby();
+                    }
                     else
                     {
                         using var reply = new FastBufferWriter(1, Allocator.Temp);
@@ -131,6 +138,7 @@ namespace WrongWay
                     using var ack = new FastBufferWriter(1, Allocator.Temp);
                     ack.WriteValueSafe(selected);
                     network.CustomMessagingManager.SendNamedMessage(Ready,sender,ack);
+                    LinkLobby();
                 });
                 using var writer = new FastBufferWriter(1, Allocator.Temp);
                 writer.WriteValueSafe(byte.MaxValue);
@@ -157,7 +165,7 @@ namespace WrongWay
                     if (!network.StartHost()) { LocalFailure("COULD NOT HOST ON UDP 7777"); return; }
                     RegisterMessages();
                     discovery.Advertise();
-                    Show("DRIVER   /   WAITING FOR NAVIGATOR\nIP   " +
+                    LobbyInfo("IP   " +
                          (discovery.Addresses.Length == 0 ? "NO PRIVATE NETWORK FOUND" : discovery.Addresses));
                 }
                 else
@@ -172,10 +180,10 @@ namespace WrongWay
         private void Approve(NetworkManager.ConnectionApprovalRequest request, NetworkManager.ConnectionApprovalResponse response)
         {
             bool self = request.ClientNetworkId == NetworkManager.ServerClientId;
-            response.Approved = self || (!racing && !navigatorId.HasValue);
+            response.Approved = self || (!racing && !guestId.HasValue);
             response.CreatePlayerObject = false;
             if (!response.Approved) response.Reason = "ROOM FULL";
-            else if (!self) navigatorId = request.ClientNetworkId;
+            else if (!self) guestId = request.ClientNetworkId;
         }
 
         private void Connected(ulong client)
@@ -183,7 +191,7 @@ namespace WrongWay
             if (!local || localHost || client != network.LocalClientId) return;
             joinDeadline = 0;
             RegisterMessages();
-            Show("NAVIGATOR   /   WAITING FOR DRIVER");
+            LobbyInfo("LOCAL NETWORK");
         }
 
         private void LocalFailure(string reason)
@@ -198,7 +206,7 @@ namespace WrongWay
             if (joinDeadline > 0 && Time.realtimeSinceStartup >= joinDeadline)
                 LocalFailure("NO RESPONSE. CHECK IP AND WI-FI.");
             if (!Online || !network.IsServer) return;
-            if (!racing && guestReady && network.ConnectedClients.Count == 2)
+            if (!racing && CanStart && network.ConnectedClients.Count == 2)
             {
                 discovery.Dispose();
                 racing = network.SceneManager.LoadScene("StraightTrack", LoadSceneMode.Single) == SceneEventProgressStatus.Started;
@@ -268,6 +276,7 @@ namespace WrongWay
                 writer.WriteValueSafe(race.Raised);
                 writer.WriteValueSafe(race.PickupId);
             }
+            else if (IsGuest) writer.WriteValueSafe(race.DriverButtons);
             if (network.IsServer)
             {
                 foreach (var client in network.ConnectedClientsIds)
@@ -280,14 +289,19 @@ namespace WrongWay
 
         private void ReceiveLook(ulong sender, FastBufferReader reader)
         {
-            if (!Online || sender == network.LocalClientId || reader.Length - reader.Position != (network.IsServer ? 13 : 8)) return;
+            if (!Online || sender == network.LocalClientId || reader.Length - reader.Position != (Navigator ? (network.IsServer ? 9 : 8) : 13)) return;
             if (network.IsServer ? !network.ConnectedClients.ContainsKey(sender) : sender != NetworkManager.ServerClientId) return;
             reader.ReadValueSafe(out Vector2 angles);
             if (!float.IsFinite(angles.x) || !float.IsFinite(angles.y)) return;
             if (activeRace == null) activeRace = FindFirstObjectByType<RaceSession>();
             if (activeRace == null) return;
             activeRace.ReceiveLook(angles);
-            if (network.IsServer)
+            if (network.IsServer && Navigator)
+            {
+                reader.ReadValueSafe(out byte buttons);
+                activeRace.DriverInput(buttons);
+            }
+            else if (!Navigator)
             {
                 reader.ReadValueSafe(out bool raised);
                 reader.ReadValueSafe(out int pickup);
@@ -297,7 +311,7 @@ namespace WrongWay
 
         private void Receive(ulong sender, FastBufferReader reader)
         {
-            if (!Navigator || sender != NetworkManager.ServerClientId) return;
+            if (!IsGuest || sender != NetworkManager.ServerClientId) return;
             var race = FindFirstObjectByType<RaceSession>();
             if (race == null) return;
             reader.ReadValueSafe(out Vector3 position);
@@ -322,13 +336,19 @@ namespace WrongWay
             reader.ReadValueSafe(out bool lights);
             reader.ReadValueSafe(out int bump);
             race.ReadBump(bump);
-            race.ReadLights(lights);
+            if (Navigator) race.ReadLights(lights);
             race.ReceiveOnline(position, rotation, steering, speed, elapsed, countdown, (RaceState)state, reason.ToString(), offTrack);
         }
 
         public void Restart()
         {
-            if (Online && network.IsServer)
+            if (IsGuest && !Navigator)
+            {
+                using var request = new FastBufferWriter(1, Allocator.Temp);
+                request.WriteValueSafe(true);
+                network.CustomMessagingManager.SendNamedMessage(Retry, NetworkManager.ServerClientId, request);
+            }
+            else if (Online && network.IsServer)
             {
                 if (network.SceneManager.LoadScene("StraightTrack", LoadSceneMode.Single) == SceneEventProgressStatus.Started)
                     trackReady = false;
@@ -349,13 +369,13 @@ namespace WrongWay
         {
             if (local && !leaving)
             {
-                if (localHost && client != navigatorId) return;
+                if (localHost && client != guestId) return;
                 if (localHost || racing || joinDeadline == 0) Exit();
                 else LocalFailure(string.IsNullOrEmpty(network.DisconnectReason) ? "CONNECTION FAILED" : network.DisconnectReason);
                 return;
             }
-            if (network.IsServer && client != NetworkManager.ServerClientId) guestReady = false;
-            if (session != null && !leaving && (racing || Navigator || client == network.LocalClientId))
+            if (network.IsServer && client == guestId) ResetLobby();
+            if (session != null && !leaving && (racing || !network.IsServer || client == network.LocalClientId))
                 Exit();
         }
 
@@ -367,12 +387,12 @@ namespace WrongWay
             discovery.Dispose();
             local = false;
             joinDeadline = 0;
-            navigatorId = null;
+            guestId = null;
             var old = session;
             session = null;
             racing = false;
             trackReady = false;
-            guestReady = false;
+            ResetLobby();
             try
             {
                 if (old != null)

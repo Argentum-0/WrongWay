@@ -78,7 +78,7 @@ namespace WrongWay
                 case Page.IP:
                     bool ip = page == Page.IP;
                     title.text = ip ? "JOIN BY IP" : "JOIN BY CODE";
-                    Show("NAVIGATOR   /   ENTER THE DRIVER'S " + (ip ? "IP ADDRESS" : "ROOM CODE"));
+                    Show("ENTER THE HOST'S " + (ip ? "IP ADDRESS" : "ROOM CODE"));
                     var input = Field(ip ? "192.168.1.10" : "ROOM CODE");
                     Action("CONNECT",-42,() =>
                     {
@@ -105,10 +105,8 @@ namespace WrongWay
                     if (!discovery.Search()) Show("SEARCH UNAVAILABLE   /   USE JOIN BY IP");
                     break;
                 case Page.Waiting:
-                    title.text = back == Page.Local ? "LOCAL NETWORK" : "ONLINE";
-                    message.rectTransform.anchoredPosition = Vector2.zero;
-                    message.rectTransform.sizeDelta = new Vector2(540,240);
-                    Show("CONNECTING...");
+                    title.text = "CHOOSE YOUR ROLE";
+                    BuildLobby();
                     break;
             }
             Action(page == Page.Waiting ? "BACK / LEAVE" : "BACK",-207,async () =>
@@ -131,7 +129,7 @@ namespace WrongWay
         {
             var rooms = discovery.Rooms;
             if (offset >= rooms.Count) offset = 0;
-            Show(rooms.Count == 0 ? "SEARCHING FOR ROOMS..." : "AVAILABLE ROOMS   /   JOIN AS NAVIGATOR");
+            Show(rooms.Count == 0 ? "SEARCHING FOR ROOMS..." : "AVAILABLE ROOMS");
             next.interactable = rooms.Count > rows.Length;
             for (int i=0; i<rows.Length; i++)
             {

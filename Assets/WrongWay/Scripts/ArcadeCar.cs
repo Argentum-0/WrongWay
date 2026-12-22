@@ -92,12 +92,35 @@ namespace WrongWay
                 source.Play();
             }
         }
+        internal bool RemoteDriver { get; set; }
+        private byte remoteButtons;
+        private float inputExpiry;
+        private byte Buttons => !RemoteDriver ? ReadControls() :
+            Time.unscaledTime < inputExpiry ? remoteButtons : (byte)16;
+
+        internal void ReceiveControls(byte buttons)
+        {
+            remoteButtons = buttons;
+            inputExpiry = Time.unscaledTime + .35f;
+        }
+
+        internal static byte ReadControls()
+        {
+            var k = Keyboard.current;
+            if (k == null) return 0;
+            return (byte)((k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0)
+                | (k.sKey.isPressed || k.downArrowKey.isPressed ? 2 : 0)
+                | (k.dKey.isPressed || k.rightArrowKey.isPressed ? 4 : 0)
+                | (k.aKey.isPressed || k.leftArrowKey.isPressed ? 8 : 0)
+                | (k.spaceKey.isPressed ? 16 : 0));
+        }
+
         private void Update()
         {
             if (Replica) return;
-            var k = Keyboard.current;
-            Throttle = CanDrive && k != null ? ((k.wKey.isPressed || k.upArrowKey.isPressed ? 1 : 0) - (k.sKey.isPressed || k.downArrowKey.isPressed ? 1 : 0)) : 0;
-            float target = CanDrive && k != null ? ((k.dKey.isPressed || k.rightArrowKey.isPressed ? 1 : 0) - (k.aKey.isPressed || k.leftArrowKey.isPressed ? 1 : 0)) : 0;
+            int keys = CanDrive ? Buttons : 0;
+            Throttle = (keys & 1) - ((keys >> 1) & 1);
+            float target = ((keys >> 2) & 1) - ((keys >> 3) & 1);
             Steering = Mathf.MoveTowards(Steering, target, Time.deltaTime * 3);
 
         }
@@ -105,7 +128,7 @@ namespace WrongWay
         {
             if (Replica) return;
             float forward = Vector3.Dot(Body.linearVelocity, transform.forward);
-            bool brake = !CanDrive || (Keyboard.current != null && Keyboard.current.spaceKey.isPressed) || (Throttle * forward < -0.7f);
+            bool brake = !CanDrive || (Buttons & 16) != 0 || (Throttle * forward < -0.7f);
             float torque = brake ? 0 : Throttle * motorTorque;
             if ((forward > maxSpeed && torque > 0) || (forward < -7 && torque < 0)) torque = 0;
             float slip = 0;

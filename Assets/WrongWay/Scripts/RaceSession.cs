@@ -98,9 +98,20 @@ namespace WrongWay
             Raised = false;
         }
 
+        public bool IsNavigator { get; private set; }
+        internal byte DriverButtons => (byte)(ArcadeCar.ReadControls() | (Wiping ? 32 : 0) | (Lights ? 64 : 0));
+
+        internal void DriverInput(byte buttons)
+        {
+            if (!car.RemoteDriver || (State != RaceState.Running && State != RaceState.Countdown)) return;
+            car.ReceiveControls(buttons);
+            Wiping = (buttons & 32) != 0;
+            Lights = (buttons & 64) != 0;
+        }
+
         public void NavigatorInput(bool raised, int pickup)
         {
-            if (pickup == DropId) MapDown = false;
+            if (!car.Replica && pickup == DropId) MapDown = false;
             Raised = raised && !MapDown;
         }
 
@@ -114,7 +125,7 @@ namespace WrongWay
             }
             DropId = id;
             MapDown = down;
-            Wiping = wiping;
+            if (IsNavigator) Wiping = wiping;
         }
 
         private CrewVisuals crew;
@@ -130,19 +141,21 @@ namespace WrongWay
             {
                 finishDistance = path.length;
             }
-            car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
+            IsNavigator = CoopSession.Current != null && CoopSession.Current.Navigator;
+            car.Replica = CoopSession.Current != null && CoopSession.Current.IsGuest;
+            car.RemoteDriver = IsNavigator && !car.Replica;
+            ui.restart.interactable = !IsNavigator;
             SetDamage(0);
             Lights = Weather == Conditions.Night || Weather == Conditions.NightRain || Weather == Conditions.Fog;
             if (car.Replica)
             {
                 car.Body.isKinematic = true;
-                ui.restart.interactable = false;
             }
             TMPro.TMP_Text hint=null;
             if (ui.hudPanel.transform.Find("Controls") is Transform controls)
             {
                 bool online = CoopSession.Current != null && CoopSession.Current.Online;
-                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD   SPACE BRAKE   F WIPERS   L LIGHTS   RMB CENTER";
+                var role = IsNavigator ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD   SPACE BRAKE   F WIPERS   L LIGHTS   RMB CENTER";
                 hint=controls.GetComponent<TMPro.TMP_Text>();
                 hint.enableAutoSizing=true;
                 hint.fontSizeMin=11;
@@ -153,8 +166,8 @@ namespace WrongWay
             if (path != null)
             {
                 car.Impact += Impact;
-                crew = new CrewVisuals(this,car.Replica);
-                look = new CockpitLook(Camera.main.transform,car.Replica);
+                crew = new CrewVisuals(this,IsNavigator);
+                look = new CockpitLook(Camera.main.transform,IsNavigator);
             }
             if (CoopSession.Current && CoopSession.Current.Online)
             {
@@ -189,10 +202,11 @@ namespace WrongWay
             look?.Shake(Deflection(38, 9));
             if (State == RaceState.Running || State == RaceState.Countdown)
             {
-                if (car.Replica)
+                if (IsNavigator)
                 {
                     if (MapDown && Keyboard.current?.eKey.wasPressedThisFrame == true) PickupId = DropId;
                     Raised = !MapDown && Mouse.current?.rightButton.isPressed == true;
+                    if (!car.Replica) NavigatorInput(Raised, PickupId);
                 }
                 else if (Keyboard.current != null)
                 {
@@ -298,7 +312,7 @@ namespace WrongWay
                 depth.active = false;
             bool online = CoopSession.Current != null && CoopSession.Current.Online;
             driverVision?.Dispose();
-            driverVision = !car.Replica && (online || LimitedVision) && Camera.main != null
+            driverVision = !IsNavigator && (online || LimitedVision) && Camera.main != null
                 ? new DriverVision(Camera.main) : null;
         }
 
