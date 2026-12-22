@@ -3,18 +3,21 @@ using UnityEngine.InputSystem;
 
 namespace WrongWay
 {
-    // Only the local camera moves. The car and all network snapshots keep their own heading.
+    // Camera angles are relative to the cabin, independent of the car's heading.
     internal sealed class CockpitLook
     {
         private const float DegreesPerPixel = .115f;
         private readonly Transform view;
         private readonly float restPitch;
         private float yaw, pitch;
+        public Vector2 Angles => new Vector2(pitch, yaw);
         private bool captured;
+        private readonly bool navigator;
 
         public CockpitLook(Transform view, bool navigator)
         {
             this.view = view;
+            this.navigator = navigator;
             restPitch = navigator ? 19 : 4;
             if (navigator) view.localPosition = new Vector3(.43f,1.48f,-.60f);
             Rotate(Vector2.zero, true);
@@ -44,7 +47,7 @@ namespace WrongWay
 
         private void ReadMouse(Mouse mouse)
         {
-            Rotate(mouse.delta.ReadValue(), mouse.rightButton.wasPressedThisFrame);
+            Rotate(mouse.delta.ReadValue(), navigator ? Keyboard.current?.cKey.wasPressedThisFrame == true : mouse.rightButton.wasPressedThisFrame);
         }
 
         private void Rotate(Vector2 delta, bool reset)
