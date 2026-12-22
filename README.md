@@ -1,10 +1,10 @@
 # Wrong Way!
 
-**Ветка main · 0.15.0-test** — [гравийная трасса Kailajärvi](Docs/Kailajarvi.md), повреждения, физика экипажа, магнитола и голосовая рация. Для совместной игры соберите оба клиента из одной версии проекта. Версия сетевого протокола — 14.
+**[Скачать WrongWay 0.15.0-test для Windows x64 · ZIP, 52 МБ](https://github.com/Argentum-0/WrongWay/releases/download/v0.15.0-test/WrongWay-0.15.0-test-Windows-x64.zip)**
 
-[Архивная сборка WrongWay v0.6.0 для Windows x64 · ZIP, 37 МБ](https://github.com/Argentum-0/WrongWay/releases/download/v0.6.0/WrongWay-v0.6.0-Windows-x64.zip)
+[Как играть вдвоём](#как-играть-вдвоём) · [Описание сборки](https://github.com/Argentum-0/WrongWay/releases/tag/v0.15.0-test) · [Все версии](https://github.com/Argentum-0/WrongWay/releases)
 
-[Что нового в v0.6.0](https://github.com/Argentum-0/WrongWay/releases/tag/v0.6.0) · [Все версии](https://github.com/Argentum-0/WrongWay/releases)
+В этой сборке доступны [гравийная трасса Kailajärvi](Docs/Kailajarvi.md), повреждения, физика экипажа, магнитола и голосовая рация. Оба игрока должны скачать версию 0.15.0-test. Unity устанавливать не нужно.
 
 Крот ведёт Sport Quattro по лесной трассе, а бобёр читает бумажную карту. В кооперативе штурману нужно узнать ориентиры за окном и вовремя подсказать водителю поворот.
 
