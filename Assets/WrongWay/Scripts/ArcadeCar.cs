@@ -37,17 +37,24 @@ namespace WrongWay
         public Rigidbody Body { get; private set; }
         public float Throttle { get; private set; }
         public float Steering { get; private set; }
-        public event System.Action Impact;
+        internal float Wear { get; set; }
+        public event System.Action<Vector3> Impact;
         private void OnCollisionEnter(Collision hit)
         {
             if (Replica || hit.relativeVelocity.sqrMagnitude < 36) return;
+            // Only velocity into the obstacle contributes to the impact.
+            float strongest = 0;
+            Vector3 direction = Vector3.zero;
             for (int i = 0; i < hit.contactCount; i++)
             {
-                if (Mathf.Abs(Vector3.Dot(hit.relativeVelocity, hit.GetContact(i).normal)) < 6) continue;
-                Sound.Hit();
-                Impact?.Invoke();
-                break;
+                var normal = hit.GetContact(i).normal;
+                float speed = Mathf.Abs(Vector3.Dot(hit.relativeVelocity, normal));
+                if (speed <= strongest) continue;
+                strongest = speed;
+                direction = -normal;
             }
+            if (strongest >= 6)
+                Impact?.Invoke(transform.InverseTransformDirection(direction) * strongest);
         }
         private void Awake()
         {
@@ -55,6 +62,15 @@ namespace WrongWay
             Body.mass = 1090;
             Body.centerOfMass = new Vector3(0, .32f, .06f);
             Body.angularDamping = .42f;
+            // The original chassis ends at 1.18 m. Protect the cabin during rolls
+            // without moving the tuned centre of mass or changing normal handling.
+            var inertia = Body.inertiaTensor;
+            var axes = Body.inertiaTensorRotation;
+            var cabin = gameObject.AddComponent<BoxCollider>();
+            cabin.center = new Vector3(0,1.61f,-.41f);
+            cabin.size = new Vector3(1.92f,.90f,1.94f);
+            Body.inertiaTensorRotation = axes;
+            Body.inertiaTensor = inertia;
             for (int i=0; i<wheels.Length; i++)
             {
                 var wheel = wheels[i];
@@ -105,7 +121,7 @@ namespace WrongWay
             float rpm = Mathf.Clamp(Mathf.Max(1100+boost*2900,8200*kmh/limit),1100,8200);
             float ratio = (8200 * 2*Mathf.PI/60) * wheels[0].radius / (limit/3.6f);
             float drive = TorqueNm.Evaluate(rpm)*ratio*.88f*load*(.55f+.45f*boost);
-            drive *= Mathf.Clamp01((limit-kmh)/.65f) * (reverse ? -1 : 1);
+            drive *= (1 - .30f*Wear)*Mathf.Clamp01((limit-kmh)/.65f) * (reverse ? -1 : 1);
             float angle = Steering*SteeringLock(kmh);
             // Bias AWD torque toward the outside wheels when the car runs wide.
             // Smoothed longitudinal load shift supplements the physical suspension.

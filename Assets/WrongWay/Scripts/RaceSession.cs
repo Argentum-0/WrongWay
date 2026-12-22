@@ -21,16 +21,60 @@ namespace WrongWay
         public float Travelled { get; private set; }
         public float LateralDistance { get; private set; }
         public float Progress => Mathf.Clamp01(Travelled / finishDistance);
-        private float offTrack;
+        public const float OffTrackLimit = 2f;
+        private float strandedTime;
+        public float OffTrackSeconds { get; private set; }
+        internal CrewRadio Radio { get; private set; }
+        internal int BumpId { get; private set; }
+        internal void ReadBump(int id) => BumpId = id;
+        float previousVertical, lastBump=-1;
+        void FixedUpdate()
+        {
+            if (!car || car.Replica || !car.Body || State!=RaceState.Running) return;
+            float vertical=car.Body.linearVelocity.y;
+            // A sudden suspension jolt, not ordinary steering or the idle crew sway.
+            if (Mathf.Abs(vertical-previousVertical)>.85f && car.SpeedKph>10 &&
+                Elapsed-lastBump>.45f && System.Array.Exists(car.wheels,w=>w.isGrounded))
+            {
+                BumpId++;
+                lastBump=Elapsed;
+            }
+            previousVertical=vertical;
+        }
         public int DropId { get; private set; }
         public bool MapDown { get; private set; }
         public bool Raised { get; private set; }
         public int PickupId { get; private set; }
         public bool Wiping { get; private set; }
 
-        public void Impact()
+        public float LastImpact { get; private set; } = -10;
+
+        public int Damage { get; private set; }
+        internal Vector3 Recoil { get; private set; }
+
+        private void SetDamage(int amount)
         {
-            if (car.Replica || State != RaceState.Running || MapDown) return;
+            Damage = Mathf.Clamp(amount, 0, 100);
+            car.Wear = Damage * .01f;
+            if (!car.Replica) car.Body.maxLinearVelocity = 220f/3.6f * (1 - .20f * car.Wear);
+        }
+
+        // Damped impulse response in host race time, independent of frame rate.
+        internal Vector3 Deflection(float frequency, float damping)
+        {
+            float age = Elapsed - LastImpact;
+            if (age < 0 || age >= 1) return Vector3.zero;
+            return Recoil * (Mathf.Sin(frequency * age) * Mathf.Exp(-damping * age));
+        }
+
+        private void Impact(Vector3 velocity)
+        {
+            if (car.Replica || State != RaceState.Running || Elapsed - LastImpact < 1f) return;
+            float severity = Mathf.InverseLerp(6, 22, velocity.magnitude);
+            Recoil = velocity.normalized * Mathf.Lerp(.4f, 1, severity);
+            SetDamage(Damage + Mathf.RoundToInt(Mathf.Lerp(8, 32, severity)));
+            LastImpact = Elapsed;
+            car.Sound.Hit();
             DropId++;
             MapDown = true;
             Raised = false;
@@ -42,8 +86,15 @@ namespace WrongWay
             Raised = raised && !MapDown;
         }
 
-        public void ReadStage(int id, bool down, bool wiping)
+        internal void ReadStage(int id, bool down, bool wiping, byte damage, float hitTime, Vector3 recoil)
         {
+            if (id != DropId)
+            {
+                if (id > 0) car.Sound.Hit();
+                LastImpact = hitTime;
+                Recoil = recoil;
+                SetDamage(damage);
+            }
             DropId = id;
             MapDown = down;
             Wiping = wiping;
@@ -65,17 +116,23 @@ namespace WrongWay
                 if (stageLabel != null) stageLabel.GetComponent<TMPro.TMP_Text>().text = "01  /  KAILAJÄRVI";
             }
             car.Replica = CoopSession.Current != null && CoopSession.Current.Navigator;
+            SetDamage(0);
             if (car.Replica)
             {
                 car.Body.isKinematic = true;
                 ui.restart.interactable = false;
             }
+            TMPro.TMP_Text hint=null;
             if (ui.hudPanel.transform.Find("Controls") is Transform controls)
             {
                 bool online = CoopSession.Current != null && CoopSession.Current.Online;
-                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD DRIVE   SPACE BRAKE   LSHIFT HANDBRAKE   F WIPERS   RMB CENTER";
-                controls.GetComponent<TMPro.TMP_Text>().text =
-                    role + "     MOUSE LOOK     ESC   " + (online ? "LEAVE" : "PAUSE");
+                var role = car.Replica ? "NAVIGATOR   /   RMB MAP   E RECOVER   C CENTER" : "WASD   SPACE BRAKE   LSHIFT HANDBRAKE   F WIPERS   RMB CENTER";
+                hint=controls.GetComponent<TMPro.TMP_Text>();
+                hint.enableAutoSizing=true;
+                hint.fontSizeMin=11;
+                hint.fontSizeMax=15;
+                hint.text =
+                    role + "   M MUSIC   N NEXT   MOUSE LOOK     ESC   " + (online ? "LEAVE" : "PAUSE");
             }
             if (path != null)
             {
@@ -84,11 +141,18 @@ namespace WrongWay
                 crew = new CrewVisuals(this,car.Replica);
                 look = new CockpitLook(Camera.main.transform,car.Replica);
             }
+            if (CoopSession.Current && CoopSession.Current.Online)
+            {
+                var radio = new GameObject("Crew radio");
+                radio.transform.SetParent(transform,false);
+                Radio=radio.AddComponent<CrewRadio>();
+                Radio.Setup(this,hint);
+            }
             ApplyVision();
         }
 
         public void ReceiveOnline(Vector3 position, Quaternion rotation, float steering, float speed,
-            float elapsed, float countdown, RaceState state, string reason)
+            float elapsed, float countdown, RaceState state, string reason, float offTrackSeconds)
         {
             if (!car.Replica) return;
             remotePosition = position;
@@ -98,6 +162,7 @@ namespace WrongWay
             car.ReceiveMotion(steering,speed);
             Elapsed = elapsed;
             Countdown = countdown;
+            OffTrackSeconds = offTrackSeconds;
             State = state;
             ResultReason = reason;
         }
@@ -105,6 +170,7 @@ namespace WrongWay
         private void LateUpdate()
         {
             look?.Update(State);
+            look?.Shake(Deflection(38, 9));
             if (State == RaceState.Running || State == RaceState.Countdown)
             {
                 if (car.Replica)
@@ -112,7 +178,10 @@ namespace WrongWay
                     if (MapDown && Keyboard.current?.eKey.wasPressedThisFrame == true) PickupId = DropId;
                     Raised = !MapDown && Mouse.current?.rightButton.isPressed == true;
                 }
-                else if (Keyboard.current?.fKey.wasPressedThisFrame == true) Wiping = !Wiping;
+                else if (Keyboard.current != null)
+                {
+                    if (Keyboard.current.fKey.wasPressedThisFrame) Wiping = !Wiping;
+                }
             }
             if (look != null && CoopSession.Current != null)
                 CoopSession.Current.SendLook(look.Angles, this);
@@ -124,7 +193,11 @@ namespace WrongWay
             if (!focused) look?.Release();
         }
 
-        private void OnDisable() => look?.Release();
+        private void OnDisable()
+        {
+            look?.Release();
+            if (Radio) Radio.Shutdown();
+        }
 
         private void Update()
         {
@@ -149,7 +222,7 @@ namespace WrongWay
             else { Travelled = car.transform.position.z; LateralDistance = Mathf.Abs(car.transform.position.x); }
             if (car.Replica)
             {
-                ui.UpdateRace(this,0);
+                ui.UpdateRace(this, OffTrackSeconds);
                 return;
             }
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) TogglePause();
@@ -162,11 +235,17 @@ namespace WrongWay
             if (State == RaceState.Running)
             {
                 Elapsed += Time.deltaTime;
-                offTrack = LateralDistance > (path != null ? TrackPath.RoadHalfWidth + 2 : 8) ? offTrack + Time.deltaTime : 0;
-                if (car.transform.position.y < (path != null ? path.Point(Travelled).y : 0) - 3 || offTrack > 2) Finish(false, "You left the course.");
-                else if (Travelled >= finishDistance && LateralDistance <= (path != null ? TrackPath.RoadHalfWidth : 6)) Finish(true, "First stage complete.");
+                OffTrackSeconds = LateralDistance > (path != null ? TrackPath.RoadHalfWidth + 2 : 8) ? OffTrackSeconds + Time.deltaTime : 0;
+                // A moving roll can still land on the wheels. Only end a run
+                // after the car has settled on its roof or side for two seconds.
+                bool stranded = car.transform.up.y < .25f && car.Body.linearVelocity.sqrMagnitude < 1f
+                    && car.Body.angularVelocity.sqrMagnitude < .16f;
+                strandedTime = stranded ? strandedTime + Time.deltaTime : 0;
+                if (car.transform.position.y < (path != null ? path.Point(Travelled).y : 0) - 3 || OffTrackSeconds > OffTrackLimit) Finish(false, "You left the course.");
+                else if (strandedTime >= 2f) Finish(false, "CAR OVERTURNED");
+                else if (car.transform.up.y >= .25f && Travelled >= finishDistance && LateralDistance <= (path != null ? TrackPath.RoadHalfWidth : 6)) Finish(true, "KAILAJÄRVI COMPLETE");
             }
-            ui.UpdateRace(this, offTrack);
+            ui.UpdateRace(this, OffTrackSeconds);
         }
         public void Finish(bool won, string reason)
         {

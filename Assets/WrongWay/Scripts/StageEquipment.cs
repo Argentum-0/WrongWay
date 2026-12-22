@@ -14,6 +14,9 @@ namespace WrongWay
         private float lift, drop, sway, sweep, previousDistance;
         private bool sweepingBack;
         private TMP_Text recover;
+        private AudioSource paperSource;
+        private AudioClip rustle, landing, pickup;
+        private bool wasRaised, wasDown;
         private static readonly string[] Names = { "BARN", "MILL", "BUS", "TOWER", "FUEL", "BRIDGE" };
         internal static readonly float[] Stops = { 430, 1560, 2740, 4000, 5350, 6810 };
 
@@ -32,6 +35,14 @@ namespace WrongWay
 
         private void BuildRoute(TrackPath path)
         {
+            if (navigatorView)
+            {
+                paperSource = tablet.gameObject.AddComponent<AudioSource>();
+                paperSource.playOnAwake = false;
+                rustle = PaperSound("Unfold", .24f, 4);
+                landing = PaperSound("Floor", .17f, 2, true);
+                pickup = PaperSound("Grab", .34f, 7);
+            }
             var paper = Material(new Color(.96f,.86f,.63f));
             var ink = Material(new Color(.13f,.24f,.21f));
             var red = Material(new Color(.78f,.24f,.12f));
@@ -196,8 +207,42 @@ namespace WrongWay
             Caption("1 BARN    2 MILL    3 BUS    4 TOWER    5 FUEL    6 BRIDGE",new(512,635),27,ink);
         }
 
+        private readonly List<GameObject> fractures = new();
+        private int displayedDamage;
+
+        private void BuildFractures()
+        {
+            var edge = Material(new Color(.72f,.89f,.92f));
+            edge.EnableKeyword("_EMISSION");
+            edge.SetColor("_EmissionColor",new Color(.14f,.22f,.24f));
+            var random = new System.Random(147);
+            for (int i=0;i<4;i++)
+            {
+                var star = new GameObject("Glass fracture");
+                fractures.Add(star);
+                star.transform.SetParent(root,false);
+                star.transform.localPosition = new Vector3(i%2==0 ? -.67f : .68f, i<2 ? 1.68f : 1.32f,.365f);
+                for (int ray=0;ray<6;ray++)
+                {
+                    Vector3 start = Vector3.zero;
+                    for (int segment=0;segment<3;segment++)
+                    {
+                        float angle = ray * 60 + (float)random.NextDouble()*39;
+                        var rotation = Quaternion.Euler(0,0,angle);
+                        float length = .018f + .035f*(float)random.NextDouble();
+                        var delta = rotation * Vector3.right * length;
+                        Part("Crack",star.transform,PrimitiveType.Cube,start+delta*.5f,
+                            new(length,.004f-segment*.001f,.001f),edge).localRotation=rotation;
+                        start += delta;
+                    }
+                }
+                star.SetActive(false);
+            }
+        }
+
         private void BuildWindshield()
         {
+            BuildFractures();
             var rubber = Material(new Color(.04f,.05f,.06f));
             var mud = Material(new Color(.24f,.105f,.048f));
             mud.SetFloat("_Smoothness",0);
@@ -273,25 +318,83 @@ namespace WrongWay
             }
         }
 
+        private AudioClip PaperSound(string name, float duration, int folds, bool impact = false)
+        {
+            const int rate = 24000;
+            var samples = new float[(int)(rate * duration)];
+            var random = new System.Random(folds);
+            // Stagger the short, overlapping crackles of flexing paper.
+            for (int fold = 0; fold < folds; fold++)
+            {
+                int start = (int)((fold + .3 * random.NextDouble()) * samples.Length / (folds + 1));
+                float smooth = 0, decay = 1;
+                float damping = .997f + .002f * (float)random.NextDouble();
+                for (int i = start; i < samples.Length; i++)
+                {
+                    float noise = (float)random.NextDouble() * 2 - 1;
+                    smooth += (noise - smooth) * .55f;
+                    samples[i] += (noise - smooth) * decay * Mathf.Min(1, (i - start) / 64f);
+                    decay *= damping;
+                }
+            }
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float t = i / (float)rate;
+                if (impact) samples[i] += .55f * Mathf.Sin(2 * Mathf.PI * 135 * t) * Mathf.Exp(-45 * t);
+                samples[i] = Mathf.Clamp(samples[i], -1, 1) * Mathf.Min(1, (samples.Length - i - 1) / 128f);
+            }
+            var clip = AudioClip.Create("Map " + name, samples.Length, 1, rate, false);
+            clip.SetData(samples, 0);
+            generated.Add(clip);
+            return clip;
+        }
+
+        private void UpdatePaper(bool down, bool raised, float previousDrop)
+        {
+            recover.gameObject.SetActive(down);
+            AudioClip cue = null;
+            if (down)
+            {
+                if (previousDrop < 1 && drop >= 1) cue = landing;
+            }
+            else if (wasDown) cue = pickup;
+            else if (raised != wasRaised) cue = rustle;
+
+            if (cue != null)
+            {
+                paperSource.clip = cue;
+                paperSource.volume = cue == landing ? .55f : .32f;
+                paperSource.pitch = cue == rustle && !raised ? .83f : 1;
+                paperSource.Play();
+            }
+            wasDown = down;
+            wasRaised = raised;
+        }
+
         private void UpdateStage(RaceSession race,float movement)
         {
             float dt = Time.deltaTime;
             lift = Mathf.MoveTowards(lift, race.Raised && !race.MapDown ? 1 : 0,dt*4);
+            float previousDrop = drop;
             drop = Mathf.MoveTowards(drop, race.MapDown ? 1 : 0,dt*2.7f);
             var held = Vector3.Lerp(new(.43f,1.02f,.015f),new(.43f,1.33f,-.18f),lift);
             tablet.localPosition = Vector3.Lerp(held + Vector3.up*(movement*.005f),new(.43f,.57f,.23f),drop);
             tablet.localRotation = Quaternion.Euler(Mathf.Lerp(34,17,lift) + movement + drop*43,0,drop*9);
-            if (navigatorView) recover.gameObject.SetActive(race.MapDown);
-            else UpdateWindshield(race);
+            if (navigatorView) UpdatePaper(race.MapDown, race.Raised, previousDrop);
+            UpdateWindshield(race);
             float load = cockpit.car.Steering * Mathf.Clamp01(cockpit.car.SpeedKph/65);
             sway = Mathf.Lerp(sway,load,1-Mathf.Exp(-7*dt));
-            foreach (var body in bodies)
+            if (displayedDamage != race.Damage)
             {
-                var position = body.localPosition;
-                position.x = (body == bodies[0] ? -.38f : .43f) - sway*.075f;
-                position.y = 1.46f + movement*.004f - Mathf.Abs(sway)*.022f;
-                body.localPosition = position;
-                body.localRotation = Quaternion.Euler(0,0,sway*7);
+                displayedDamage = race.Damage;
+                for (int i=0;i<fractures.Count;i++) fractures[i].SetActive(displayedDamage > i*25);
+            }
+            for (int i=0;i<bodies.Count;i++)
+            {
+                var rest = new Vector3((i==0 ? -.38f : .43f)-sway*.075f,
+                    1.46f + movement*.004f - Mathf.Abs(sway)*.022f, -.53f);
+                bodies[i].localPosition = rest;
+                bodies[i].localRotation = Quaternion.Euler(0,0,sway*7);
             }
         }
     }

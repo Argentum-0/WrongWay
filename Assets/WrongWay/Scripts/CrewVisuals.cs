@@ -10,6 +10,9 @@ namespace WrongWay
         private readonly DriverCockpit cockpit;
         private readonly Transform partnerHead;
         private readonly Quaternion neutralHead;
+        private Quaternion animatedHead;
+        private SeatPhysics crash;
+        private int simulatedHit;
         private readonly bool navigatorView;
         private Vector2? partnerLook;
         private readonly Transform tablet;
@@ -26,12 +29,12 @@ namespace WrongWay
             var driverHead = Seat("Mole", -.38f, navigator, driver, .345f);
             var navigatorHead = Seat("Beaver", .43f, !navigator, navigatorPaws, .30f);
             partnerHead = navigator ? driverHead : navigatorHead;
-            neutralHead = partnerHead.localRotation;
+            animatedHead = neutralHead = partnerHead.localRotation;
             tablet = new GameObject("Route sheet").transform;
             tablet.SetParent(root, false);
-            BuildCabin(cockpit.transform);
+            BuildCabin(cockpit.transform, race);
             BuildRoute(race.path);
-            if (!navigator) BuildWindshield();
+            BuildWindshield();
         }
 
         public void SetPartnerLook(Vector2 angles)
@@ -81,6 +84,9 @@ namespace WrongWay
         private sealed class Paw
         {
             private readonly Transform upper, forearm, hand;
+            public Vector3 Shoulder { get; private set; }
+            public Vector3 Elbow { get; private set; }
+            public Transform Hand => hand;
             private readonly Vector3 shoulder;
             private readonly float side;
             private readonly float segmentLength;
@@ -97,14 +103,22 @@ namespace WrongWay
                     new(.54f,.50f,.56f), pad);
             }
 
-            public void Reach(Vector3 grip, Quaternion rotation)
+            public void Reach(Vector3 grip, Quaternion rotation, Transform torso, float seatX)
             {
                 // Fold the elbow down and out as the grip approaches the shoulder.
-                var reach = grip - shoulder;
+                var joint = torso.localPosition + torso.localRotation * (shoulder - new Vector3(seatX,1.46f,-.53f));
+                var reach = grip - joint;
                 var bend = Vector3.ProjectOnPlane(new Vector3(side * .75f, -1, 0), reach).normalized;
                 float offset = Mathf.Sqrt(Mathf.Max(0, segmentLength * segmentLength - reach.sqrMagnitude * .25f));
-                var elbow = shoulder + reach*.5f + bend*offset;
-                Segment(upper, shoulder, elbow, .134f);
+                var elbow = joint + reach*.5f + bend*offset;
+                Pose(joint, elbow, grip, rotation);
+            }
+
+            public void Pose(Vector3 joint, Vector3 elbow, Vector3 grip, Quaternion rotation)
+            {
+                Shoulder = joint;
+                Elbow = elbow;
+                Segment(upper, joint, elbow, .134f);
                 Segment(forearm, elbow, grip, .112f);
                 hand.localPosition = grip;
                 hand.localRotation = rotation;
@@ -127,8 +141,8 @@ namespace WrongWay
             float turn = cockpit.car.Steering;
             var angles = partnerLook ?? (navigatorView ? new Vector2(0, turn * 14) : new Vector2(16 + movement, 0));
             var gaze = Quaternion.Euler(angles.x, angles.y, -turn * 3);
-            partnerHead.localRotation = Quaternion.Slerp(partnerHead.localRotation, gaze * neutralHead,
-                1 - Mathf.Exp(-18 * Time.deltaTime));
+            animatedHead = Quaternion.Slerp(animatedHead, gaze * neutralHead, 1 - Mathf.Exp(-18 * Time.deltaTime));
+            partnerHead.localRotation = animatedHead;
 
             var wheel = cockpit.steeringWheel;
             // Slide the paws around the circular rim before the driver's arms cross.
@@ -139,17 +153,52 @@ namespace WrongWay
             {
                 float side = i == 0 ? -1 : 1;
                 var point = wheel.TransformPoint(slide * new Vector3(side*.218f,.026f,-.025f));
-                driver[i].Reach(root.InverseTransformPoint(point), gripRotation);
+                driver[i].Reach(root.InverseTransformPoint(point), gripRotation, bodies[0], -.38f);
                 var edge = tablet.TransformPoint(new Vector3(.26f*side,-.085f,-.022f));
                 var hand = Vector3.Lerp(root.InverseTransformPoint(edge),
                     new Vector3(.43f + side * .175f, .91f, -.26f), drop);
-                navigatorPaws[i].Reach(hand, tablet.localRotation);
+                navigatorPaws[i].Reach(hand, tablet.localRotation, bodies[1], .43f);
             }
 
+            float age = race.State == RaceState.Won || race.State == RaceState.Lost
+                ? SeatPhysics.Duration : race.Elapsed - race.LastImpact;
+            if (race.DropId != simulatedHit)
+            {
+                simulatedHit = race.DropId;
+                crash?.Dispose();
+                crash = age < SeatPhysics.Duration ? new SeatPhysics(this, race.Recoil) : null;
+            }
+            if (crash == null) return;
+            if (age >= SeatPhysics.Duration)
+            {
+                crash.Dispose();
+                crash = null;
+            }
+            else
+            {
+                crash.Apply(age);
+                // PhysX separates the simulated limbs, but blending back to the
+                // map pose can cross the driver's elbow between simulation steps.
+                float edge = float.NegativeInfinity;
+                foreach (var arm in driver)
+                {
+                    edge = Mathf.Max(edge, Mathf.Max(arm.Shoulder.x, arm.Elbow.x) + .067f);
+                    edge = Mathf.Max(edge, arm.Hand.localPosition.x + .086f);
+                }
+                foreach (var arm in navigatorPaws)
+                {
+                    var elbow = arm.Elbow;
+                    var glove = arm.Hand.localPosition;
+                    elbow.x = Mathf.Max(elbow.x, edge + .07f);
+                    glove.x = Mathf.Max(glove.x, edge + .09f);
+                    arm.Pose(arm.Shoulder, elbow, glove, arm.Hand.localRotation);
+                }
+            }
         }
 
         public void Dispose()
         {
+            crash?.Dispose();
             foreach (var resource in generated) Object.Destroy(resource);
         }
 

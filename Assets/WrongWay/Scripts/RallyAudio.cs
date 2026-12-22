@@ -10,6 +10,7 @@ namespace WrongWay
         ArcadeCar car;
         RaceSession race;
         AudioClip silence;
+        AudioSource tyres;
         volatile float revs=1100, throttle, road, skid, gain, wiper, rate;
         volatile int impacts, splashes;
         int lastImpact,lastSplash;
@@ -30,6 +31,14 @@ namespace WrongWay
             source.volume = source.pitch = 1;
             source.loop = true;
             source.Play();
+            // The engine filter replaces its own source buffer. Mix the tyre sample separately.
+            var wheelAudio = new GameObject("Gravel tyres");
+            wheelAudio.transform.SetParent(transform,false);
+            tyres = wheelAudio.AddComponent<AudioSource>();
+            tyres.clip = Resources.Load<AudioClip>("TyreSlip");
+            tyres.volume = 0;
+            tyres.loop = true;
+            tyres.Play();
         }
         void Start() => race = FindFirstObjectByType<RaceSession>();
         void Update()
@@ -39,7 +48,10 @@ namespace WrongWay
             throttle = state.y;
             road = Mathf.Sqrt(Mathf.Clamp01(car.SpeedKph/180));
             skid = state.z*road;
-            gain = Time.timeScale>0 && race && (race.State==RaceState.Running || race.State==RaceState.Countdown) ? 1 : 0;
+            gain = Time.timeScale>0 && race && (race.State==RaceState.Running || race.State==RaceState.Countdown)
+                ? (race.Radio && race.Radio.VoiceActive ? .42f : 1f) : 0;
+            tyres.pitch = .86f + .23f*skid + .0015f*car.SpeedKph;
+            tyres.volume = Mathf.MoveTowards(tyres.volume, .28f*gain*skid, Time.unscaledDeltaTime*3);
             wiper = race && race.Wiping ? 1 : 0;
         }
         void OnDestroy() { if (silence) Destroy(silence); }

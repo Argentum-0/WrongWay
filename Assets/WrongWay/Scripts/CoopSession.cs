@@ -24,6 +24,8 @@ namespace WrongWay
         private float nextSnapshot;
         private float nextLook;
         private RaceSession activeRace;
+        private const string Voice = "WrongWay.Radio";
+        private uint voiceSequence;
         private const string Look = "WrongWay.CrewLook";
         private readonly LanDiscovery discovery = new();
         private bool local, localHost;
@@ -50,7 +52,7 @@ namespace WrongWay
             {
                 NetworkTransport = transport,
                 EnableSceneManagement = true,
-                ProtocolVersion = 4
+                ProtocolVersion = 14
             };
             network.OnClientConnectedCallback += Connected;
             network.OnClientDisconnectCallback += OnDisconnected;
@@ -94,6 +96,7 @@ namespace WrongWay
 
         private void RegisterMessages()
         {
+            network.CustomMessagingManager.RegisterNamedMessageHandler(Voice, ReceiveRadio);
             network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
             network.CustomMessagingManager.RegisterNamedMessageHandler(Look, ReceiveLook);
             nextLook = 0;
@@ -194,12 +197,41 @@ namespace WrongWay
             writer.WriteValueSafe(race.Countdown);
             writer.WriteValueSafe((byte)race.State);
             writer.WriteValueSafe(race.DropId);
+            writer.WriteValueSafe((byte)race.Damage);
+            writer.WriteValueSafe(race.LastImpact);
+            writer.WriteValueSafe(race.Recoil);
             writer.WriteValueSafe(race.MapDown);
             writer.WriteValueSafe(race.Wiping);
             writer.WriteValueSafe(new FixedString128Bytes(race.ResultReason ?? ""));
+            writer.WriteValueSafe(race.OffTrackSeconds);
+            writer.WriteValueSafe(race.BumpId);
             foreach (ulong client in network.ConnectedClientsIds)
                 if (client != NetworkManager.ServerClientId)
                     network.CustomMessagingManager.SendNamedMessage(Snapshot, client, writer, NetworkDelivery.UnreliableSequenced);
+        }
+
+        internal void SendRadio(byte[] packet)
+        {
+            if (leaving || !Online || network.ShutdownInProgress) return;
+            using var writer = new FastBufferWriter(RadioCodec.Header+RadioCodec.Samples,Allocator.Temp);
+            writer.WriteValueSafe(++voiceSequence);
+            if (packet!=null) writer.WriteBytesSafe(packet);
+            // Voice has its own sequence numbers. Lost frames must not delay gameplay.
+            if (network.IsServer)
+            {
+                foreach (ulong peer in network.ConnectedClientsIds)
+                    if (peer!=NetworkManager.ServerClientId)
+                        network.CustomMessagingManager.SendNamedMessage(Voice,peer,writer,NetworkDelivery.Unreliable);
+            }
+            else network.CustomMessagingManager.SendNamedMessage(Voice,NetworkManager.ServerClientId,writer,NetworkDelivery.Unreliable);
+        }
+
+        private void ReceiveRadio(ulong sender, FastBufferReader reader)
+        {
+            if (!Online || leaving || sender==network.LocalClientId) return;
+            if (network.IsServer ? !network.ConnectedClients.ContainsKey(sender) : sender!=NetworkManager.ServerClientId) return;
+            if (!activeRace) activeRace=FindFirstObjectByType<RaceSession>();
+            if (activeRace && activeRace.Radio) activeRace.Radio.Receive(reader);
         }
 
         public void SendLook(Vector2 angles, RaceSession race)
@@ -255,11 +287,17 @@ namespace WrongWay
             reader.ReadValueSafe(out float countdown);
             reader.ReadValueSafe(out byte state);
             reader.ReadValueSafe(out int dropId);
+            reader.ReadValueSafe(out byte damage);
+            reader.ReadValueSafe(out float hitTime);
+            reader.ReadValueSafe(out Vector3 recoil);
             reader.ReadValueSafe(out bool down);
             reader.ReadValueSafe(out bool wiping);
-            race.ReadStage(dropId, down, wiping);
+            race.ReadStage(dropId, down, wiping, damage, hitTime, recoil);
             reader.ReadValueSafe(out FixedString128Bytes reason);
-            race.ReceiveOnline(position, rotation, steering, speed, elapsed, countdown, (RaceState)state, reason.ToString());
+            reader.ReadValueSafe(out float offTrack);
+            reader.ReadValueSafe(out int bump);
+            race.ReadBump(bump);
+            race.ReceiveOnline(position, rotation, steering, speed, elapsed, countdown, (RaceState)state, reason.ToString(), offTrack);
         }
 
         public void Restart()
@@ -299,6 +337,7 @@ namespace WrongWay
         {
             if (leaving) return;
             leaving = true;
+            if (activeRace && activeRace.Radio) activeRace.Radio.Shutdown();
             discovery.Dispose();
             local = false;
             joinDeadline = 0;

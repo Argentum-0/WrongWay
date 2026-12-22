@@ -60,13 +60,17 @@ namespace WrongWay
             progress.value = race.Progress;
             countdown.gameObject.SetActive(race.State == RaceState.Countdown);
             countdown.text = Mathf.CeilToInt(race.Countdown).ToString();
-            warning.text = offTrack > 0 ? "RETURN TO THE ROAD!" : "";
+            if (offTrack > 0) warning.text = "RETURN TO THE ROAD!";
+            else if (race.Damage > 0)
+                warning.SetText(race.Elapsed-race.LastImpact < 1.8f ? "IMPACT   /   DAMAGE {0}%" : "DAMAGE {0}%", race.Damage);
+            else warning.text = "";
             bool ended = race.State == RaceState.Won || race.State == RaceState.Lost;
             resultPanel.SetActive(ended); pausePanel.SetActive(race.State == RaceState.Paused);
             if (ended)
             {
                 resultTitle.text = race.State == RaceState.Won ? "FINISH!" : "TRY AGAIN";
-                resultDetail.text = race.ResultReason + "\n" + "TIME  " + stopwatch;
+                resultDetail.text = race.ResultReason + "\n" + "TIME  " + stopwatch +
+                    (race.Damage > 0 ? $"   /   DAMAGE {race.Damage}%" : "");
             }
         }
     }
