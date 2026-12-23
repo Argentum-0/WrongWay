@@ -169,8 +169,8 @@ namespace WrongWay
                 sign.SetParent(place,false);
                 var facing = Quaternion.LookRotation(path.Direction(signDistance));
                 sign.SetPositionAndRotation(path.Point(signDistance) + facing * Vector3.right * (side*5.65f), facing);
-                Part("Post",sign,PrimitiveType.Cube,new(0,1,0),new(.14f,2,.14f),ink);
-                Part("Board",sign,PrimitiveType.Cube,new(0,2,0),new(1.5f,1.5f,.12f),ink);
+                Part("Post",sign,PrimitiveType.Cube,new(0,1,0),new(.14f,2,.14f),ink).GetComponent<BoxCollider>().enabled = true;
+                Part("Board",sign,PrimitiveType.Cube,new(0,2,0),new(1.5f,1.5f,.12f),ink).GetComponent<BoxCollider>().enabled = true;
                 Label(sign,(i+1).ToString(),new(0,2,-.09f),i>=9?7:9,Color.white);
             }
 
@@ -213,7 +213,7 @@ namespace WrongWay
                 var block = Box(new(x,.56f,0), new(3.3f,1.12f,.75f), orange);
                 block.GetComponent<BoxCollider>().enabled = true;
                 Box(new(x,.73f,0), new(3.32f,.32f,.77f), white);
-                Box(new(x,1.56f,0), new(2.9f,.92f,.15f), dark);
+                Box(new(x,1.56f,0), new(2.9f,.92f,.15f), dark).GetComponent<BoxCollider>().enabled = true;
                 for (int i=-1; i<=1; i++)
                     for (int k=-1; k<=1; k+=2)
                         Box(new(x+i*.87f,k*.16f+1.56f,-.09f),new(.54f,.16f,.04f),amber)

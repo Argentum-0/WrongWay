@@ -5,18 +5,6 @@ namespace WrongWay
 {
     public class TrackPath : MonoBehaviour
     {
-        // Points traced from the sketch, with the narrow hairpin widened for the car.
-        internal static readonly Vector2[] Original =
-        {
-            new(101,85), new(210,85), new(251,98), new(280,132), new(273,221),
-            new(274,270), new(338,270), new(349,247), new(353,152), new(356,111),
-            new(391,104), new(406,127), new(400,226), new(401,277), new(435,287),
-            new(496,255), new(529,227), new(539,194), new(521,178), new(488,153),
-            new(492,120), new(512,101), new(578,101), new(618,113), new(648,151),
-            new(654,196), new(646,252), new(618,288), new(590,305), new(539,305),
-            new(506,318), new(485,343), new(483,447)
-        };
-
         public const float RoadHalfWidth = 4.5f;
         public float length = 600;
         private const float Runoff = 20;
@@ -123,6 +111,7 @@ namespace WrongWay
                         Place(child, dash++ * 12 - 18, 0, .025f);
                         break;
                     case "RoadPost":
+                        Solid(child);
                         int p = post++;
                         Place(child, 12 + p / 2 * 23, p % 2 == 0 ? -5.2f : 5.2f, .5f);
                         break;
@@ -134,11 +123,19 @@ namespace WrongWay
                         child.gameObject.SetActive(false);
                         break;
                     case "FinishGate":
+                        foreach (Transform piece in child)
+                            if (piece.name is "FinishLeft" or "FinishRight" or "FinishBeam") Solid(piece);
                         Place(child, length, 0, 0);
                         child.localScale = new Vector3(.75f, 1, 1);
                         break;
                 }
             }
+        }
+
+        private static void Solid(Transform part)
+        {
+            if (!part.TryGetComponent<BoxCollider>(out var box)) box = part.gameObject.AddComponent<BoxCollider>();
+            box.enabled = true;
         }
 
         private void Place(Transform item, float distance, float offset, float height)

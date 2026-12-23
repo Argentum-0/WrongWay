@@ -173,7 +173,7 @@ namespace WrongWay
             Playback(wipers, race.Wiping && !paused);
             if (lastHit != race.DropId)
             {
-                effects.PlayOneShot(crash,.8f);
+                effects.PlayOneShot(crash, Mathf.Lerp(.25f,.61f,Mathf.InverseLerp(.4f,1,race.Recoil.magnitude)));
                 lastHit = race.DropId;
             }
             bool dense = current == Conditions.Fog;

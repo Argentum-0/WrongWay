@@ -18,7 +18,11 @@ namespace WrongWay
             AudioListener.volume = PlayerPrefs.GetFloat("MasterVolume", 0.65f);
             if (isMenu)
             {
-                play.onClick.AddListener(() => CoopSession.Current.SelectStage());
+                play.onClick.AddListener(() =>
+                {
+                    Career.Vehicle = Career.Selected;
+                    SceneManager.LoadScene("StraightTrack");
+                });
                 settings.onClick.AddListener(() => { homePanel.SetActive(false); settingsPanel.SetActive(true); });
                 settingsBack.onClick.AddListener(() => { settingsPanel.SetActive(false); homePanel.SetActive(true); PlayerPrefs.Save(); });
                 quit.onClick.AddListener(Application.Quit);

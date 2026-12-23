@@ -37,6 +37,8 @@ namespace WrongWay
                 Impact?.Invoke(transform.InverseTransformDirection(direction) * strongest);
         }
         private AudioSource engine, tyres;
+        private static readonly float[] shift = { 24, 48, 74 };
+        private int gear;
         internal float Slip { get; private set; }
 
         internal void ReceiveAudio(float throttle, float slip)
@@ -57,19 +59,24 @@ namespace WrongWay
             tyres.UnPause();
             float speed = SpeedKph;
             float load = Mathf.Abs(Throttle);
-            // Approximate successive gear changes without changing the car physics.
-            float ratio = speed < 24 ? speed / 24 : speed < 48 ? speed / 48 :
-                speed < 74 ? speed / 74 : speed / 100;
+            // Separate shift thresholds prevent pitch oscillation near a shift.
+            if (gear < shift.Length && speed > shift[gear]) gear++;
+            else if (gear > 0 && speed < shift[gear-1] - 5) gear--;
+            float ratio = Mathf.Clamp01(speed / (gear == shift.Length ? 100 : shift[gear]));
             float dt = Time.deltaTime;
             float gain = speaking ? .42f : 1;
-            engine.pitch = Mathf.MoveTowards(engine.pitch, .57f + ratio * 1.28f + load * .21f, dt * 4);
-            engine.volume = Mathf.MoveTowards(engine.volume, gain * (.085f + .12f * load + .055f * ratio), dt);
-            tyres.pitch = .86f + .23f * Slip + speed * .0015f;
-            tyres.volume = Mathf.MoveTowards(tyres.volume, gain * .46f * Slip, dt * 3);
+            float rpm = .68f + ratio * .92f + load * .16f;
+            engine.pitch = Mathf.Lerp(engine.pitch, rpm, 1 - Mathf.Exp(-8 * dt));
+            engine.volume = Mathf.MoveTowards(engine.volume, gain * (.065f + .085f * load + .045f * ratio), dt);
+            float skid = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.12f, .9f, Slip));
+            tyres.pitch = Mathf.MoveTowards(tyres.pitch, .87f + .16f * skid + speed * .0012f, dt);
+            float target = gain * .26f * skid;
+            tyres.volume = Mathf.MoveTowards(tyres.volume, target, dt * (target > tyres.volume ? 1.5f : .95f));
         }
         private void Awake()
         {
             Body = GetComponent<Rigidbody>();
+            Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             Body.centerOfMass = new Vector3(0, 0.15f, 0);
             // The original chassis ends at 1.18 m. Protect the cabin during rolls
             // without moving the tuned centre of mass or changing normal handling.

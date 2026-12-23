@@ -147,14 +147,12 @@ namespace WrongWay
             partnerHead.localRotation = animatedHead;
 
             var wheel = cockpit.steeringWheel;
-            // Slide the paws around the circular rim before the driver's arms cross.
-            float steering = cockpit.WheelAngle;
-            var slide = Quaternion.AngleAxis(Mathf.Clamp(steering, -62, 62) - steering, Vector3.forward);
-            var gripRotation = Quaternion.Inverse(root.rotation) * wheel.rotation * slide;
+            // Both grips stay fixed in rim space, including during network interpolation.
+            var gripRotation = Quaternion.Inverse(root.rotation) * wheel.rotation;
             for(int i=0;i<2;i++)
             {
                 float side = i == 0 ? -1 : 1;
-                var point = wheel.TransformPoint(slide * new Vector3(side*.218f,.026f,-.025f));
+                var point = wheel.TransformPoint(new Vector3(side*.218f,.026f,-.025f));
                 driver[i].Reach(root.InverseTransformPoint(point), gripRotation, bodies[0], -.38f);
                 var edge = tablet.TransformPoint(new Vector3(.26f*side,-.085f,-.022f));
                 var hand = Vector3.Lerp(root.InverseTransformPoint(edge),

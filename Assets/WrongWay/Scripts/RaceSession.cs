@@ -149,6 +149,7 @@ namespace WrongWay
             Lights = Weather == Conditions.Night || Weather == Conditions.NightRain || Weather == Conditions.Fog;
             if (car.Replica)
             {
+                car.Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
                 car.Body.isKinematic = true;
             }
             TMPro.TMP_Text hint=null;

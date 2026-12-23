@@ -8,7 +8,7 @@ namespace WrongWay
 {
     public sealed partial class CoopSession
     {
-        private enum Page { Home, Stages, Multiplayer, Online, Code, Local, Search, IP, Waiting }
+        private enum Page { Home, Garage, Multiplayer, Online, Code, Local, Search, IP, Waiting }
         private PrototypeUI menu;
         private RectTransform panel;
         private readonly Button[] rows = new Button[3];
@@ -24,13 +24,15 @@ namespace WrongWay
             multi.interactable = true;
             multi.GetComponentInChildren<TMP_Text>().text = "MULTIPLAYER";
             multi.onClick.AddListener(() => Open(Page.Multiplayer));
-            var playRect = menu.play.GetComponent<RectTransform>();
-            var multiRect = multi.GetComponent<RectTransform>();
-            if (playRect.anchoredPosition.y < multiRect.anchoredPosition.y)
-                (playRect.anchoredPosition,multiRect.anchoredPosition) = (multiRect.anchoredPosition,playRect.anchoredPosition);
+            var garage = Instantiate(menu.settings, multi.transform.parent, false);
+            garage.name = "Garage";
+            garage.GetComponentInChildren<TMP_Text>().text = "FARM / GARAGE";
+            garage.onClick = new Button.ButtonClickedEvent();
+            garage.onClick.AddListener(() => Open(Page.Garage, Page.Home));
+            var buttons = new[] { menu.play, multi, garage, menu.settings, menu.quit };
+            for (int i = 0; i < buttons.Length; i++)
+                buttons[i].GetComponent<RectTransform>().anchoredPosition = new Vector2(0, -24 - 64*i);
         }
-
-        public void SelectStage() => Open(Page.Stages,Page.Home);
 
         private void Open(Page page, Page back = Page.Multiplayer)
         {
@@ -46,7 +48,7 @@ namespace WrongWay
             panel.SetParent(menu.transform,false);
             panel.sizeDelta = new Vector2(600,550);
             panel.GetComponent<Image>().color = new Color(.07f,.13f,.16f);
-            if (page == Page.Stages) { Farm(back); return; }
+            if (page == Page.Garage) { Farm(); return; }
             var title = Label(panel,"",216,36);
             message = Label(panel,"",150,18);
             message.richText = false;
@@ -69,7 +71,7 @@ namespace WrongWay
                     bool lan = page == Page.Local;
                     title.text = lan ? "LOCAL NETWORK" : "ONLINE";
                     Show(lan ? "SAME WI-FI OR ETHERNET" : "UNITY RELAY   /   INTERNET REQUIRED");
-                    Action("HOST GAME",62,() => Open(Page.Stages,page));
+                    Action("HOST GAME",62,() => Begin(lan,null));
                     if (lan) Action("FIND GAME",-10,() => Open(Page.Search,Page.Local));
                     Action(lan ? "JOIN BY IP" : "JOIN BY CODE",lan ? -82 : -10,
                         () => Open(lan ? Page.IP : Page.Code,page));
@@ -120,6 +122,7 @@ namespace WrongWay
         private void Begin(bool lan,string value)
         {
             if (busy || leaving || network.ShutdownInProgress) { Show("PLEASE TRY AGAIN IN A MOMENT"); return; }
+            if (value == null) Career.Vehicle = Career.Selected;
             Open(Page.Waiting,lan ? Page.Local : Page.Online);
             if (lan) StartLocal(value);
             else _ = Connect(value);

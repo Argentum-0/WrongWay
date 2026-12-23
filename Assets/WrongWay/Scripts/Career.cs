@@ -7,10 +7,9 @@ namespace WrongWay
     {
         internal static readonly (string crop, int seconds, int fee)[] Orders =
         {
-            ("CARROTS",150,100), ("APPLES",145,120), ("TOMATOES",135,140),
-            ("PEARS",130,160), ("POTATOES",125,180), ("PLUMS",120,200)
+            ("CARROTS",150,100)
         };
-        internal static readonly (string name,int speed,int torque,int stage,int cost)[] Cars =
+        internal static readonly (string name,int speed,int torque,int wins,int cost)[] Cars =
         {
             ("FARM",60,560,0,0), ("SPORT",80,700,1,100), ("RALLY",100,850,3,300)
         };
@@ -49,7 +48,7 @@ namespace WrongWay
         internal static int Money => profile.money;
         internal static int Farm => profile.farm;
         internal static int Selected => profile.selected;
-        internal static int Unlocked => profile.unlocked;
+        internal static int Deliveries => profile.unlocked;
         internal static bool Owned(int car) => (profile.owned & (1<<car)) != 0;
         internal static int Vehicle { get; set; }
         internal static int Limit => Orders[RallyStage.Index].seconds;
@@ -66,20 +65,18 @@ namespace WrongWay
             if (earned <= 0) return "";
             profile.money += earned;
             var notice = "";
-            if (RallyStage.Index == Unlocked && Unlocked+1 < RallyStage.All.Length)
-            {
-                profile.unlocked++;
-                notice = "OPEN   " + RallyStage.All[Unlocked].Name;
-                foreach(var car in Cars)
-                    if(car.stage == Unlocked) notice += "   /   " + car.name + " CAR";
-            }
+            // The old save stored the number of unlocked routes after the first.
+            // Reuse it as completed deliveries so existing garage access carries over.
+            profile.unlocked++;
+            foreach (var car in Cars)
+                if (car.wins == Deliveries) notice = "AVAILABLE   /   " + car.name;
             Save();
             return notice;
         }
 
         internal static bool Choose(int index)
         {
-            if (index < 0 || index >= Cars.Length || Cars[index].stage > Unlocked) return false;
+            if (index < 0 || index >= Cars.Length || Cars[index].wins > Deliveries) return false;
             if (!Owned(index))
             {
                 if (Money < Cars[index].cost) return false;
