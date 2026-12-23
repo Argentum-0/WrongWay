@@ -74,7 +74,7 @@ namespace WrongWay
             Recoil = velocity.normalized * Mathf.Lerp(.4f, 1, severity);
             SetDamage(Damage + Mathf.RoundToInt(Mathf.Lerp(8, 32, severity)));
             LastImpact = Elapsed;
-            car.Sound.Hit();
+            car.Sound.Hit(Recoil.magnitude);
             DropId++;
             MapDown = true;
             Raised = false;
@@ -90,7 +90,7 @@ namespace WrongWay
         {
             if (id != DropId)
             {
-                if (id > 0) car.Sound.Hit();
+                if (id > 0) car.Sound.Hit(recoil.magnitude);
                 LastImpact = hitTime;
                 Recoil = recoil;
                 SetDamage(damage);
@@ -119,6 +119,7 @@ namespace WrongWay
             SetDamage(0);
             if (car.Replica)
             {
+                car.Body.collisionDetectionMode = CollisionDetectionMode.Discrete;
                 car.Body.isKinematic = true;
                 ui.restart.interactable = false;
             }

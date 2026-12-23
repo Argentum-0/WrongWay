@@ -72,6 +72,12 @@ namespace WrongWay
             lateral = Mathf.Sqrt(best);
         }
 
+        private static void Solid(Transform part)
+        {
+            if (!part.TryGetComponent<BoxCollider>(out var box)) box = part.gameObject.AddComponent<BoxCollider>();
+            box.enabled = true;
+        }
+
         private void UpdateRoad()
         {
             var surface = transform.Find("RoadSurface");
@@ -109,6 +115,7 @@ namespace WrongWay
                         child.gameObject.SetActive(false);
                         break;
                     case "RoadPost":
+                        Solid(child);
                         int p = post++;
                         Place(child, 12 + p / 2 * 148, p % 2 == 0 ? -(RoadHalfWidth + .7f) : (RoadHalfWidth + .7f), .5f);
                         break;
@@ -120,6 +127,8 @@ namespace WrongWay
                         child.gameObject.SetActive(false);
                         break;
                     case "FinishGate":
+                        foreach (Transform piece in child)
+                            if (piece.name is "FinishLeft" or "FinishRight" or "FinishBeam") Solid(piece);
                         Place(child, length, 0, 0);
                         child.localScale = new Vector3(.75f, 1, 1);
                         break;

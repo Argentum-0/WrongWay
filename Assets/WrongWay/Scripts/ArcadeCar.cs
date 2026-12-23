@@ -59,6 +59,7 @@ namespace WrongWay
         private void Awake()
         {
             Body = GetComponent<Rigidbody>();
+            Body.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
             Body.mass = 1090;
             Body.centerOfMass = new Vector3(0, .32f, .06f);
             Body.angularDamping = .42f;
