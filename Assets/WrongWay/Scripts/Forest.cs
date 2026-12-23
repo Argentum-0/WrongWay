@@ -10,6 +10,8 @@ namespace WrongWay
         const int Patch = 16;
         const float Verge = TrackPath.RoadHalfWidth;
         System.Random random = new(472901);
+        readonly List<Vector3> solids = new();
+        readonly List<int> triangles = new();
         readonly List<Mesh> patches = new();
         readonly List<Vector3> vertices = new(36000);
         readonly List<Vector3> normals = new(36000);
@@ -93,6 +95,11 @@ namespace WrongWay
             {
                 var obj=active[key];
                 var mesh=obj.GetComponent<MeshFilter>().sharedMesh;
+                if (obj.TryGetComponent<MeshCollider>(out var collider))
+                {
+                    patches.Remove(collider.sharedMesh);
+                    Object.Destroy(collider.sharedMesh);
+                }
                 patches.Remove(mesh);
                 Object.Destroy(mesh);
                 Object.Destroy(obj);
@@ -155,8 +162,19 @@ namespace WrongWay
             return baseY - .065f + Mathf.Max(0,d-7.4f)*hills*(.14f+.32f*Mathf.SmoothStep(0,1,(d-15)/32));
         }
 
+        void KeepSolid(int first)
+        {
+            if (track == null) return;
+            for (int i=first; i<vertices.Count; i++)
+            {
+                triangles.Add(solids.Count);
+                solids.Add(vertices[i]);
+            }
+        }
+
         void BuildPatch(int x,int z)
         {
+            solids.Clear(); triangles.Clear();
             vertices.Clear(); normals.Clear(); colors.Clear(); indices.Clear();
             for(int i=x;i<x+Patch;i++)
                 for(int j=z;j<z+Patch;j++)
@@ -169,6 +187,7 @@ namespace WrongWay
                     Color c=Color.Lerp(soil,moss,Mathf.Clamp01(d-Verge-.3f+R(-.55f,.55f)));
                     c*=Mathf.Lerp(1,.65f,Mathf.InverseLerp(6,13,d));
                     Tri(p,q,r,c); Tri(p,r,s,c*R(.93f,1.06f));
+                    if (d>=7) KeepSolid(vertices.Count-6);
                     if(d<Verge-.5f || d>18) continue;
                     for(int k=0;k<3;k++)
                     {
@@ -224,6 +243,12 @@ namespace WrongWay
             obj.transform.SetParent(root,false);
             obj.GetComponent<MeshFilter>().sharedMesh=mesh;
             obj.GetComponent<MeshRenderer>().sharedMaterial=material;
+            if (solids.Count == 0) return;
+            var terrain = new Mesh { name = "Solid woodland" };
+            terrain.SetVertices(solids);
+            terrain.SetTriangles(triangles,0);
+            patches.Add(terrain);
+            obj.AddComponent<MeshCollider>().sharedMesh = terrain;
         }
 
         Vector3 Ground(int x,int z) => new(x, Height(x,z,distance[x-startX,z-startZ]),z);
@@ -265,7 +290,9 @@ namespace WrongWay
             float radius=Mathf.Min(2.55f,h*R(.135f,.208f));
             var lean=Radial(R(0,6.28f))*R(0,.63f);
             var bark=Tint(0x6e4936)*R(.68f,1.14f);
+            int first = vertices.Count;
             Limb(p,p+up*h*.76f+lean*.76f,h*.018f,h*.006f,bark,far?4:7);
+            KeepSolid(first);
             var pine=Color.Lerp(Tint(0x235d53),Tint(0x628336),R());
             int layers=far?4:random.Next(5,8);
             int count=far?7:12;
@@ -298,7 +325,9 @@ namespace WrongWay
             var delta=up*h+Radial(R(0,6.28f))*R(0,1.35f);
             float w=h*.015f;
             var bark=Tint(0xd8cfb4);
+            int first = vertices.Count;
             Limb(p,p+delta*.91f,w,w*.34f,bark);
+            KeepSolid(first);
             for(int i=0;i<12;i++)
             {
                 var dir=Radial(R(0,6.28f));
@@ -353,7 +382,9 @@ namespace WrongWay
                 Tri(p-edge,tip,p-side,rock*.75f);
                 return;
             }
+            int first = vertices.Count;
             Clump(p+up*size*.16f,new Vector3(1,R(.55f,1.11f),R(.57f,1.1f))*size,rock);
+            KeepSolid(first);
         }
 
         void Shrub(Vector3 p,float size)

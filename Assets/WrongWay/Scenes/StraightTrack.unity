@@ -5342,7 +5342,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::WrongWay.DriverCockpit
   car: {fileID: 290049817}
   steeringWheel: {fileID: 274207475}
-  steeringRotation: 145
+  steeringRotation: 62
 --- !u!1 &269896250
 GameObject:
   m_ObjectHideFlags: 0

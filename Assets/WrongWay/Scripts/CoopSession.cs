@@ -52,7 +52,7 @@ namespace WrongWay
             {
                 NetworkTransport = transport,
                 EnableSceneManagement = true,
-                ProtocolVersion = 14
+                ProtocolVersion = 16
             };
             network.OnClientConnectedCallback += Connected;
             network.OnClientDisconnectCallback += OnDisconnected;

@@ -8,7 +8,7 @@ namespace WrongWay
     {
         public ArcadeCar car;
         public Transform steeringWheel;
-        public float steeringRotation = 145;
+        public float steeringRotation = 62;
         public float WheelAngle => -car.Steering * steeringRotation;
         private Quaternion rest;
         private void Awake() { rest = steeringWheel.localRotation; }
