@@ -22,6 +22,7 @@ namespace WrongWay
         public Slider volume;
         public Slider progress;
         private RectTransform pausePages;
+        private RectTransform resultPage;
         private GameObject settingsOrigin;
         private Button returnButton;
         private void Awake()
@@ -106,6 +107,8 @@ namespace WrongWay
                 warning.SetText(race.Elapsed-race.LastImpact < 1.8f ? "IMPACT   /   DAMAGE {0}%" : "DAMAGE {0}%", race.Damage);
             else warning.text = "";
             bool ended = race.State == RaceState.Won || race.State == RaceState.Lost;
+            bool showingResults = ended && !resultPanel.activeSelf;
+            if (ended && !resultPage) resultPage = SketchMenu.BuildResults(this);
             resultPanel.SetActive(ended);
             bool paused = race.State == RaceState.Paused;
             if (pausePanel.activeSelf != paused)
@@ -124,9 +127,16 @@ namespace WrongWay
             }
             if (ended)
             {
-                resultTitle.text = race.State == RaceState.Won ? "FINISH!" : "TRY AGAIN";
-                resultDetail.text = race.ResultReason + "\n" + "TIME  " + stopwatch +
-                    (race.Damage > 0 ? $"   /   DAMAGE {race.Damage}%" : "");
+                if (showingResults)
+                {
+                    resultPanel.transform.SetAsLastSibling();
+                    (restart.interactable ? restart : menu).Select();
+                }
+                var area = ((RectTransform)resultPage.parent).rect;
+                resultPage.localScale = Vector3.one * Mathf.Min(area.width / 1280f, area.height / 720f);
+                resultTitle.text = race.State == RaceState.Won ? "Finish!" : "Try Again";
+                resultDetail.text = race.ResultReason + "\nTime   " + stopwatch +
+                    (race.Damage > 0 ? $"\nDamage   {race.Damage}%" : "");
             }
         }
     }

@@ -49,7 +49,8 @@ namespace WrongWay
             var red = Material(new Color(.78f,.24f,.12f));
             var gold = Material(new Color(1,.7f,.17f));
             var glass = Material(new Color(.16f,.38f,.46f));
-            Part("Paper", tablet, PrimitiveType.Cube, Vector3.zero, new(.54f,.36f,.004f), paper);
+            var backing = navigatorView ? Material(new Color(.07f,.12f,.15f)) : paper;
+            Part("Paper", tablet, PrimitiveType.Cube, Vector3.zero, new(.54f,.36f,.004f), backing);
             for (int i = 0; i < Stops.Length; i++)
             {
                 var place = new GameObject(Names[i]).transform;
@@ -134,124 +135,96 @@ namespace WrongWay
 
         private static float PoolOffset(int index) => index % 2 == 0 ? .9f : -.9f;
 
-        private RectTransform crewPin;
-        private Vector3 mapRight, mapUp;
-        private Vector2 mapOrigin;
-
-        private Vector2 SheetPoint(Vector3 position)
-        {
-            return mapOrigin + new Vector2(Vector3.Dot(position, mapRight), Vector3.Dot(position, mapUp));
-        }
+        private NavigatorRouteGraphic routeGraphic;
+        private TextMeshProUGUI nextLandmark, landmarkRange, finishRange;
+        private int currentStop = -1;
 
         private void DrawMap(TrackPath path)
         {
-            const int width = 1024, height = 672;
-            var pixels = new Color32[width * height];
-            var random = new System.Random(611);
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                int x = i % width, y = i / width;
-                int shade = random.Next(9) + (x%340 < 4 || y%336 < 3 ? 22 : 0);
-                pixels[i] = new Color32((byte)(249-shade),(byte)(230-shade),(byte)(183-shade),255);
-            }
-            var forward = path.Point(path.length);
-            forward.y=0;
-            forward.Normalize();
-            var across=Vector3.Cross(Vector3.up,forward);
-            Vector2 Flat(float d) => new(Vector3.Dot(path.Point(d),forward),-Vector3.Dot(path.Point(d),across));
-            Vector2 min=Vector2.zero,max=Vector2.zero;
-            for(int i=0;i<=path.length;i++) {var v=Flat(i); min=Vector2.Min(min,v); max=Vector2.Max(max,v);}
-            float scale=Mathf.Min(844/(max.x-min.x),468/(max.y-min.y));
-            mapRight = forward * scale;
-            mapUp = -across * scale;
-            mapOrigin = new Vector2(512,316) - (min + max) * (.5f * scale);
-            Vector2 Point(float distance) => SheetPoint(path.Point(distance));
-            void Dot(Vector2 p, int radius, Color32 color)
-            {
-                for (int y=-radius;y<=radius;y++)
-                    for (int x=-radius;x<=radius;x++)
-                        if (x*x+y*y<=radius*radius)
-                            pixels[(Mathf.RoundToInt(p.y)+y)*width+Mathf.RoundToInt(p.x)+x] = color;
-            }
-            var ink = new Color32(42,72,61,255);
-            var rust = new Color32(184,61,33,255);
-            for (float d=0;d<path.length;d+=.28f)
-            {
-                var p = Point(d);
-                p.y += 1.6f*Mathf.Sin(d*.75f);
-                Dot(p,random.Next(5,8),ink);
-            }
-            foreach (float stop in Stops) Dot(Point(stop),24,rust);
-            var texture = new Texture2D(width,height,TextureFormat.RGBA32,true);
-            generated.Add(texture);
-            texture.SetPixels32(pixels);
-            texture.Apply(true,true);
-            var sheet = new GameObject("Route ink",typeof(RectTransform),typeof(Canvas),typeof(RawImage));
+            var sheet = new GameObject("Navigator display",typeof(RectTransform),typeof(Canvas));
             sheet.transform.SetParent(tablet,false);
             sheet.transform.localPosition = new Vector3(0,0,-.004f);
-            sheet.transform.localScale = Vector3.one*.00052f;
+            sheet.transform.localScale = Vector3.one*.00051f;
             sheet.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
-            sheet.GetComponent<RectTransform>().sizeDelta = new Vector2(width,height);
-            var image = sheet.GetComponent<RawImage>();
-            image.raycastTarget = false;
-            image.texture = texture;
-            void Caption(string value, Vector2 p, float size, Color color)
-            {
-                var label = new GameObject(value,typeof(RectTransform),typeof(TextMeshProUGUI)).GetComponent<TextMeshProUGUI>();
-                label.transform.SetParent(sheet.transform,false);
-                label.rectTransform.anchoredPosition = p - new Vector2(512,336);
-                label.rectTransform.sizeDelta = new Vector2(width,60);
-                label.alignment = TextAlignmentOptions.Center;
-                label.fontSize = size;
-                label.text = value;
-                label.color = color;
-                label.raycastTarget = false;
-            }
-            for (int i=0;i<Stops.Length;i++)
-            {
-                var p = Point(Stops[i]);
-                Caption((i+1).ToString(),p,36,Color.white);
-            }
-            Caption("START",Point(0)+Vector2.down*45,28,ink);
-            Caption("FINISH",Point(path.length)+Vector2.down*38,28,ink);
-            Caption("1 BARN    2 MILL    3 BUS    4 TOWER    5 FUEL    6 BRIDGE",new(512,635),27,ink);
-            CreateCrewPin(sheet.transform);
-        }
+            sheet.GetComponent<RectTransform>().sizeDelta = new Vector2(1024,672);
 
-        private void CreateCrewPin(Transform sheet)
-        {
-            // The narrow tip marks the route while the blue head sits above the landmark numbers.
-            const int width = 72, height = 106;
-            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true);
-            generated.Add(texture);
-            texture.wrapMode = TextureWrapMode.Clamp;
-            var pixels = new Color32[width * height];
-            Color32 blue = new Color32(0, 110, 255, 255);
-            Color32 outline = new Color32(9, 39, 86, 255);
-            for (int y = 0; y < height; y++)
+            T Element<T>(string name, float x, float y, float w, float h) where T : Graphic
             {
-                for (int x = 0; x < width; x++)
-                {
-                    float dx = Mathf.Abs(x + .5f - width * .5f);
-                    float radius = Mathf.Sqrt(dx * dx + (y - 70) * (y - 70));
-                    float edge = 32 - radius;
-                    if (y < 58) edge = Mathf.Max(edge, y * .48f + 2 - dx);
-                    if (edge < 0) continue;
-                    pixels[y * width + x] = edge < 3 ? outline :
-                        edge < 8 || radius < 10 ? new Color32(255, 255, 255, 255) : blue;
-                }
+                var item = new GameObject(name,typeof(RectTransform)).AddComponent<T>();
+                item.transform.SetParent(sheet.transform,false);
+                item.rectTransform.sizeDelta = new Vector2(w,h);
+                item.rectTransform.anchoredPosition = new Vector2(x,y);
+                item.raycastTarget = false;
+                return item;
+            }
+
+            var background = Element<RawImage>("Terrain",0,0,1024,672);
+            var texture = new Texture2D(512,336,TextureFormat.RGBA32,true);
+            generated.Add(texture);
+            var pixels = new Color32[512*336];
+            for (int y=0;y<336;y++)
+            for (int x=0;x<512;x++)
+            {
+                // Decorative contour lines stay faint so only the route reads as a road.
+                float level = Mathf.PerlinNoise(x*.006f+3.1f,y*.006f+7.3f)*13;
+                float contour = Mathf.Clamp01(1-Mathf.Abs(level-Mathf.Round(level))*14);
+                float r = Mathf.Sqrt((x-256)*(x-256)+(y-105)*(y-105));
+                float ring = Mathf.Clamp01(1-Mathf.Abs(r-100*NavigatorRouteGraphic.Scale)*.6f);
+                int tone = Mathf.RoundToInt(9*contour+24*ring+12*Mathf.Clamp01(1-r/280));
+                pixels[y*512+x] = new Color32((byte)(11+tone/2),(byte)(34+tone),(byte)(43+tone),255);
             }
             texture.SetPixels32(pixels);
-            texture.Apply(true, true);
-            var pin = new GameObject("Crew position", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
-            pin.transform.SetParent(sheet, false);
-            pin.raycastTarget = false;
-            pin.texture = texture;
-            crewPin = pin.rectTransform;
-            crewPin.anchorMin = crewPin.anchorMax = Vector2.zero;
-            crewPin.pivot = new Vector2(.5f, 0);
-            crewPin.sizeDelta = new Vector2(width, height);
-            crewPin.anchoredPosition = mapOrigin;
+            texture.Apply(true,true);
+            background.texture = texture;
+
+            var viewport = new GameObject("Route window",typeof(RectTransform),typeof(RectMask2D));
+            viewport.transform.SetParent(sheet.transform,false);
+            var rect = viewport.GetComponent<RectTransform>();
+            rect.sizeDelta = new Vector2(1024,570);
+            rect.anchoredPosition = new Vector2(0,-39);
+            routeGraphic = Element<NavigatorRouteGraphic>("Moving route",0,0,1024,570);
+            routeGraphic.transform.SetParent(rect,false);
+            routeGraphic.rectTransform.anchoredPosition = Vector2.zero;
+
+            var mint = new Color32(103,241,207,255);
+            var gold = new Color32(255,195,66,255);
+            Element<Image>("Heading",0,291,1024,90).color = new Color32(6,23,32,255);
+            Element<Image>("Divider",0,246,1024,3).color = new Color32(53,99,106,255);
+            TextMeshProUGUI Caption(string name,float x,float y,float width,float size,Color tint)
+            {
+                var label = Element<TextMeshProUGUI>(name,x,y,width,72);
+                label.alignment = TextAlignmentOptions.Center;
+                label.fontSize = size;
+                label.fontStyle = FontStyles.Bold;
+                label.color = tint;
+                return label;
+            }
+            nextLandmark = Caption("Next landmark",-320,292,370,46,mint);
+            landmarkRange = Caption("Distance to landmark",-20,292,220,48,Color.white);
+            finishRange = Caption("Distance to finish",299,292,410,40,gold);
+            Caption("Scale",-369,-199,176,32,Color.white).text = "100 M";
+            const float bar = 100 * NavigatorRouteGraphic.Scale;
+            Element<Image>("Scale bar",-369,-226,bar,5).color = mint;
+            for (int side=-1;side<=1;side+=2)
+                Element<Image>("Tick",-369+side*bar*.5f,-220,5,16).color = mint;
+            UpdateRoute(path,0);
+        }
+
+        private void UpdateRoute(TrackPath path,float metres)
+        {
+            int stop = 0;
+            while (stop < Stops.Length && Stops[stop] < metres) stop++;
+            bool finish = stop == Stops.Length;
+            float target = finish ? path.length : Stops[stop];
+            if (currentStop != stop)
+            {
+                currentStop = stop;
+                nextLandmark.text = finish ? "FINISH" : (stop+1) + "  /  " + Names[stop];
+                finishRange.gameObject.SetActive(!finish);
+            }
+            landmarkRange.SetText("{0} M",Mathf.Ceil(target-metres));
+            if (!finish) finishRange.SetText("FINISH  {0} M",Mathf.Ceil(path.length-metres));
+            routeGraphic.Follow(path,root,metres,target);
         }
 
         private readonly List<GameObject> fractures = new();
@@ -432,7 +405,7 @@ namespace WrongWay
             {
                 UpdatePaper(race.MapDown, race.Raised, previousDrop);
                 float metres = Mathf.Clamp(race.Travelled, 0, race.path.length);
-                crewPin.anchoredPosition = SheetPoint(race.path.Point(metres));
+                UpdateRoute(race.path,metres);
             }
             UpdateWindshield(race);
             float load = cockpit.car.Steering * Mathf.Clamp01(cockpit.car.SpeedKph/65);
