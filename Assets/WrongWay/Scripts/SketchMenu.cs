@@ -48,6 +48,73 @@ namespace WrongWay
             return pages;
         }
 
+        internal static RectTransform BuildResults(PrototypeUI ui)
+        {
+            LoadLettering();
+            var panel = ui.resultPanel.GetComponent<RectTransform>();
+            panel.anchorMin = Vector2.zero;
+            panel.anchorMax = Vector2.one;
+            panel.offsetMin = panel.offsetMax = Vector2.zero;
+            panel.GetComponent<Image>().color = Paper;
+            var art = new GameObject("Stage results", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            art.transform.SetParent(panel, false);
+            art.rectTransform.sizeDelta = new Vector2(1280, 720);
+            art.texture = Resources.Load<Texture2D>("ResultSketch");
+            art.raycastTarget = false;
+
+            const float x = -375;
+            void Place(TMP_Text text, float y, float height, int size)
+            {
+                var rect = text.rectTransform;
+                rect.SetParent(art.transform, false);
+                rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
+                rect.sizeDelta = new Vector2(452, height);
+                rect.anchoredPosition = new Vector2(x, y);
+                Letter(text, size);
+                text.alignment = TextAlignmentOptions.Center;
+                text.margin = Vector4.zero;
+                text.raycastTarget = false;
+            }
+            Place(ui.resultTitle, 222, 150, 94);
+            ui.resultTitle.rectTransform.localRotation = Quaternion.Euler(0, 0, 4);
+            Place(ui.resultDetail, 46, 166, 33);
+            ui.resultDetail.enableAutoSizing = true;
+            ui.resultDetail.fontSizeMin = 22;
+            ui.resultDetail.fontSizeMax = 33;
+
+            void Stroke(float dx, float y, float length, float thickness, float angle)
+            {
+                var line = new GameObject("Red pencil", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                line.transform.SetParent(art.transform, false);
+                line.rectTransform.sizeDelta = new Vector2(length, thickness);
+                line.rectTransform.anchoredPosition = new Vector2(x + dx, y);
+                line.rectTransform.localRotation = Quaternion.Euler(0, 0, angle);
+                line.color = Red;
+                line.raycastTarget = false;
+            }
+            Stroke(0, 158, 384, 6, 4);
+            Stroke(-16, 153, 318, 3, 5);
+
+            ui.restart.transform.SetParent(art.transform, false);
+            ui.menu.transform.SetParent(art.transform, false);
+            if (ui.restart.interactable)
+            {
+                BuildButtons(art.rectTransform, new[] { ui.restart, ui.menu }, new[] { "Restart", "Main Menu" },
+                    ui.restart, new Vector2(x, -110), 86, showRing: false);
+            }
+            else
+            {
+                // Only the driver can restart a shared stage.
+                ui.restart.gameObject.SetActive(false);
+                var hint = Object.Instantiate(ui.resultDetail, art.transform, false);
+                Place(hint, -104, 68, 26);
+                hint.text = "Waiting for the driver to restart";
+                BuildButtons(art.rectTransform, new[] { ui.menu }, new[] { "Main Menu" },
+                    ui.menu, new Vector2(x, -196), 86, showRing: false);
+            }
+            return art.rectTransform;
+        }
+
         static void BuildPauseSettings(PrototypeUI ui, RectTransform pages)
         {
             ui.settingsPanel = new GameObject("SettingsPanel", typeof(RectTransform));
@@ -217,12 +284,12 @@ namespace WrongWay
         }
 
         static void BuildButtons(RectTransform card, Button[] buttons, string[] names,
-            Button initial, Vector2 first, float spacing)
+            Button initial, Vector2 first, float spacing, bool showRing = false)
         {
-            var circle = new GameObject("Pencil", typeof(RectTransform), typeof(SketchRing)).GetComponent<SketchRing>();
+            var circle = new GameObject("Pencil", typeof(RectTransform), typeof(CanvasRenderer), typeof(SketchRing)).GetComponent<SketchRing>();
             circle.transform.SetParent(card, false);
             circle.raycastTarget = false;
-            circle.color = Red;
+            circle.color = showRing ? Red : Color.clear;
             for (int i = 0; i < buttons.Length; i++)
             {
                 var button = buttons[i];

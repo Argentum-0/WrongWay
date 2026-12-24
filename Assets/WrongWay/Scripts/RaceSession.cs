@@ -180,7 +180,6 @@ namespace WrongWay
             }
             if (path != null)
             {
-                if (!car.Replica) DriverMap.Create(this);
                 car.Impact += Impact;
                 crew = new CrewVisuals(this,car.Replica);
                 look = new CockpitLook(Camera.main.transform,car.Replica);
