@@ -46,6 +46,49 @@ namespace WrongWay
         public bool Raised { get; private set; }
         public int PickupId { get; private set; }
         public bool Wiping { get; private set; }
+        internal float WiperEpoch { get; private set; } = -10f;
+        private float snapshotTime;
+        private float remoteRain = -1;
+
+        internal float RainIntensity
+        {
+            get
+            {
+                if (car.Replica && remoteRain >= 0) return remoteRain;
+                float entering = Mathf.InverseLerp(300, 550, Travelled);
+                float leaving = Mathf.InverseLerp(1000, 800, Travelled);
+                return Mathf.SmoothStep(0, 1, Mathf.Min(entering, leaving));
+            }
+        }
+
+        // Interpolate between network updates without advancing the race timer itself.
+        internal float WeatherTime
+        {
+            get
+            {
+                if (State == RaceState.Countdown) return -Countdown;
+                if (!car.Replica || State != RaceState.Running) return Elapsed;
+                return Elapsed + Mathf.Min(.08f, Time.time - snapshotTime);
+            }
+        }
+
+        internal float WiperSweep => Wiping
+            ? Mathf.PingPong(Mathf.Max(0, WeatherTime - WiperEpoch) * 2, 1)
+            : Mathf.Clamp01((WiperEpoch - WeatherTime) * 2);
+
+        private void SetWipers(bool enabled)
+        {
+            if (enabled == Wiping) return;
+            // While running the epoch is the start of a cycle. When off it is the parking time.
+            WiperEpoch = WeatherTime + (enabled ? -.5f : .5f) * WiperSweep;
+            Wiping = enabled;
+        }
+
+        internal void ReadWeather(byte intensity, float epoch)
+        {
+            remoteRain = intensity / 255f;
+            WiperEpoch = epoch;
+        }
 
         public float LastImpact { get; private set; } = -10;
 
@@ -97,7 +140,7 @@ namespace WrongWay
             }
             DropId = id;
             MapDown = down;
-            Wiping = wiping;
+            SetWipers(wiping);
         }
 
         private CrewVisuals crew;
@@ -162,6 +205,7 @@ namespace WrongWay
             received = true;
             car.ReceiveMotion(steering,speed);
             Elapsed = elapsed;
+            snapshotTime = Time.time;
             Countdown = countdown;
             OffTrackSeconds = offTrackSeconds;
             State = state;
@@ -181,7 +225,7 @@ namespace WrongWay
                 }
                 else if (Keyboard.current != null)
                 {
-                    if (Keyboard.current.fKey.wasPressedThisFrame) Wiping = !Wiping;
+                    if (Keyboard.current.fKey.wasPressedThisFrame) SetWipers(!Wiping);
                 }
             }
             if (look != null && CoopSession.Current != null)
@@ -256,6 +300,11 @@ namespace WrongWay
         public void TogglePause()
         {
             if (CoopSession.Current != null && CoopSession.Current.Online) return;
+            if (State == RaceState.Paused && ui.settingsPanel.activeSelf)
+            {
+                ui.CloseSettings();
+                return;
+            }
             if (State == RaceState.Running) { State = RaceState.Paused; Time.timeScale = 0; car.CanDrive = false; }
             else if (State == RaceState.Paused) { State = RaceState.Running; Time.timeScale = 1; car.CanDrive = true; }
         }

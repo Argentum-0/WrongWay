@@ -24,6 +24,7 @@ namespace WrongWay
         readonly TrackPath track;
         readonly float[,] levels;
         readonly Dictionary<Vector2Int,List<int>> nearby = new();
+        readonly Dictionary<Vector2Int, (Vector3 center, Quaternion rotation, bool logs)> obstacles = new();
         readonly Dictionary<Vector2Int,GameObject> active = new();
         readonly List<Vector2Int> retired = new();
         bool initialized;
@@ -76,8 +77,33 @@ namespace WrongWay
                         list.Add(i);
                     }
             }
+            PlaceObstacles();
             Follow(0);
             initialized=true;
+        }
+
+        void PlaceObstacles()
+        {
+            // Metres from the start. Negative marks select the left verge.
+            // Leave room around landmarks, puddles, the bridge and the finish.
+            int[] rocks = {
+                -220, -530, 715, -1085, 1275, 1655, -2000, -2360, 2565,
+                -2990, 3080, 3320, -3465, 3890, -4095, 4230, -4390, 4635,
+                -4785, 5155, -5275, 5510, -5675, 6065, -6450, 6880, -7010
+            };
+            int[] timber = { 345, -880, 1475, -1825, 2210, -3675, 4975, 5895, -6265, 6635, -7190, 7375 };
+
+            void Place(int mark, bool logs)
+            {
+                int metres = Mathf.Abs(mark);
+                var rotation = Quaternion.LookRotation(track.Direction(metres));
+                float offset = Verge + (logs ? .12f : .36f);
+                var center = track.Point(metres) + rotation * Vector3.right * (Mathf.Sign(mark) * offset);
+                obstacles.Add(Cell(center), (center, rotation, logs));
+            }
+
+            foreach (int mark in rocks) Place(mark, false);
+            foreach (int mark in timber) Place(mark, true);
         }
 
         static Vector2Int Cell(Vector3 p) => new(Mathf.FloorToInt(p.x/Patch), Mathf.FloorToInt(p.z/Patch));
@@ -140,25 +166,24 @@ namespace WrongWay
             last=cell;
         }
 
-        float Clearance(float x,float z)
+        float SampleGrid(float[,] grid, float x, float z)
         {
-            x-=startX; z-=startZ;
-            int i=(int)x, j=(int)z;
-            return Mathf.Lerp(Mathf.Lerp(distance[i,j],distance[i+1,j],x-i),
-                Mathf.Lerp(distance[i,j+1],distance[i+1,j+1],x-i),z-j);
+            // World coordinates can round to the last vertex. Use the final cell
+            // with a weight of one there, keeping all four samples inside the grid.
+            float u = x - startX;
+            float v = z - startZ;
+            int i = Mathf.Clamp((int)u, 0, grid.GetLength(0) - 2);
+            int j = Mathf.Clamp((int)v, 0, grid.GetLength(1) - 2);
+            return Mathf.Lerp(Mathf.Lerp(grid[i,j], grid[i+1,j], u-i),
+                Mathf.Lerp(grid[i,j+1], grid[i+1,j+1], u-i), v-j);
         }
+
+        float Clearance(float x, float z) => SampleGrid(distance, x, z);
 
         float Height(float x,float z,float d)
         {
             float hills = .22f + Noise(x,z,.046f)*.8f + Noise(x,z,.13f)*.16f;
-            float baseY=0;
-            if(levels!=null)
-            {
-                float u=x-startX, v=z-startZ;
-                int i=Mathf.Min((int)u,Patch-1), j=Mathf.Min((int)v,Patch-1);
-                baseY=Mathf.Lerp(Mathf.Lerp(levels[i,j],levels[i+1,j],u-i),
-                    Mathf.Lerp(levels[i,j+1],levels[i+1,j+1],u-i),v-j);
-            }
+            float baseY = levels == null ? 0 : SampleGrid(levels, x, z);
             return baseY - .065f + Mathf.Max(0,d-7.4f)*hills*(.14f+.32f*Mathf.SmoothStep(0,1,(d-15)/32));
         }
 
@@ -231,6 +256,21 @@ namespace WrongWay
                     if(d<26 && grove>.51f && R()<.62f) Birch(spot,h*.72f);
                     else Pine(spot,h,d>28);
                 }
+            // Add these last so the seeded placement of the original forest stays identical.
+            if (obstacles.TryGetValue(new Vector2Int(x / Patch, z / Patch), out var obstacle))
+            {
+                var forward = obstacle.rotation * Vector3.forward;
+                if (obstacle.logs)
+                {
+                    LogPile(obstacle.center, obstacle.rotation);
+                }
+                else
+                {
+                    Stone(obstacle.center, R(.85f, 1.08f));
+                    Stone(obstacle.center - forward * 1.25f, R(.40f, .58f));
+                    Stone(obstacle.center + forward * 1.36f, R(.52f, .73f));
+                }
+            }
             if(vertices.Count==0) return;
             var mesh=new Mesh {name="Woodland patch"};
             if(vertices.Count>65535) mesh.indexFormat=IndexFormat.UInt32;
@@ -366,6 +406,44 @@ namespace WrongWay
                 Tri(a[j],b[i],b[j],c);
                 Tri(b[i],top,b[j],c*1.12f);
             }
+        }
+
+        void LogPile(Vector3 center, Quaternion rotation)
+        {
+            const int sides = 10;
+            const float radius = .28f;
+            int first = vertices.Count;
+            var forward = rotation * Vector3.forward;
+            var cut = Tint(0xe4b879);
+            // Three logs on the ground, two above them and a single top log.
+            for (int row = 0; row < 3; row++)
+            {
+                for (int log = 0; log < 3 - row; log++)
+                {
+                    float lateral = (2 * log + row - 2) * radius;
+                    var middle = center + rotation * new Vector3(lateral, .22f + row * .485f, 0);
+                    var start = middle - forward * R(1.7f, 2.1f);
+                    var end = middle + forward * R(1.7f, 2.1f);
+                    var bark = Color.Lerp(Tint(0x513627), Tint(0x906345), R());
+                    for (int i = 0; i < sides; i++)
+                    {
+                        float angle = 2 * Mathf.PI * i / sides;
+                        var radial = rotation * new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0);
+                        a[i] = start + radial * radius;
+                        b[i] = end + radial * radius;
+                    }
+                    for (int i = 0; i < sides; i++)
+                    {
+                        int j = (i + 1) % sides;
+                        var strip = bark * R(.78f, 1.12f);
+                        Tri(a[i], a[j], b[i], strip);
+                        Tri(a[j], b[j], b[i], strip);
+                        Tri(start, a[j], a[i], cut);
+                        Tri(end, b[i], b[j], cut);
+                    }
+                }
+            }
+            KeepSolid(first);
         }
 
         void Stone(Vector3 p,float size)

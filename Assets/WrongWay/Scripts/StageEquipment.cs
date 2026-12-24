@@ -10,9 +10,10 @@ namespace WrongWay
         private readonly List<Transform> bodies = new();
         private readonly List<Transform> dirt = new();
         private readonly Transform[] blades = new Transform[2];
-        private readonly float[] pools = { 950, 2810, 4890, 6730 };
-        private float lift, drop, sway, sweep, previousDistance;
-        private bool sweepingBack;
+        // PoolOffset uses index parity for the road side. Append new locations to preserve existing ones.
+        private readonly float[] pools = { 950, 2810, 4890, 6730, 1750, 3600, 5805 };
+        private float lift, drop, sway, previousDistance, previousWiperAngle;
+        private StageRain rain;
         private TMP_Text recover;
         private AudioSource paperSource;
         private AudioClip rustle, landing, pickup;
@@ -133,6 +134,15 @@ namespace WrongWay
 
         private static float PoolOffset(int index) => index % 2 == 0 ? .9f : -.9f;
 
+        private RectTransform crewPin;
+        private Vector3 mapRight, mapUp;
+        private Vector2 mapOrigin;
+
+        private Vector2 SheetPoint(Vector3 position)
+        {
+            return mapOrigin + new Vector2(Vector3.Dot(position, mapRight), Vector3.Dot(position, mapUp));
+        }
+
         private void DrawMap(TrackPath path)
         {
             const int width = 1024, height = 672;
@@ -152,10 +162,10 @@ namespace WrongWay
             Vector2 min=Vector2.zero,max=Vector2.zero;
             for(int i=0;i<=path.length;i++) {var v=Flat(i); min=Vector2.Min(min,v); max=Vector2.Max(max,v);}
             float scale=Mathf.Min(844/(max.x-min.x),468/(max.y-min.y));
-            Vector2 Point(float distance)
-            {
-                return new Vector2(512,316)+(Flat(distance)-(min+max)*.5f)*scale;
-            }
+            mapRight = forward * scale;
+            mapUp = -across * scale;
+            mapOrigin = new Vector2(512,316) - (min + max) * (.5f * scale);
+            Vector2 Point(float distance) => SheetPoint(path.Point(distance));
             void Dot(Vector2 p, int radius, Color32 color)
             {
                 for (int y=-radius;y<=radius;y++)
@@ -205,6 +215,43 @@ namespace WrongWay
             Caption("START",Point(0)+Vector2.down*45,28,ink);
             Caption("FINISH",Point(path.length)+Vector2.down*38,28,ink);
             Caption("1 BARN    2 MILL    3 BUS    4 TOWER    5 FUEL    6 BRIDGE",new(512,635),27,ink);
+            CreateCrewPin(sheet.transform);
+        }
+
+        private void CreateCrewPin(Transform sheet)
+        {
+            // The narrow tip marks the route while the blue head sits above the landmark numbers.
+            const int width = 72, height = 106;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, true);
+            generated.Add(texture);
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[width * height];
+            Color32 blue = new Color32(0, 110, 255, 255);
+            Color32 outline = new Color32(9, 39, 86, 255);
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    float dx = Mathf.Abs(x + .5f - width * .5f);
+                    float radius = Mathf.Sqrt(dx * dx + (y - 70) * (y - 70));
+                    float edge = 32 - radius;
+                    if (y < 58) edge = Mathf.Max(edge, y * .48f + 2 - dx);
+                    if (edge < 0) continue;
+                    pixels[y * width + x] = edge < 3 ? outline :
+                        edge < 8 || radius < 10 ? new Color32(255, 255, 255, 255) : blue;
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            var pin = new GameObject("Crew position", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+            pin.transform.SetParent(sheet, false);
+            pin.raycastTarget = false;
+            pin.texture = texture;
+            crewPin = pin.rectTransform;
+            crewPin.anchorMin = crewPin.anchorMax = Vector2.zero;
+            crewPin.pivot = new Vector2(.5f, 0);
+            crewPin.sizeDelta = new Vector2(width, height);
+            crewPin.anchoredPosition = mapOrigin;
         }
 
         private readonly List<GameObject> fractures = new();
@@ -302,12 +349,13 @@ namespace WrongWay
                 }
             }
             previousDistance = race.Travelled;
-            if (race.Wiping && sweep >= 1) sweepingBack = true;
-            if (sweep <= 0) sweepingBack = false;
-            sweep = Mathf.MoveTowards(sweep, race.Wiping && !sweepingBack ? 1 : 0, Time.deltaTime*2);
-            float angle = 93 * Mathf.SmoothStep(0,1,sweep);
+            float angle = 93 * Mathf.SmoothStep(0, 1, race.WiperSweep);
             foreach (var blade in blades) blade.localRotation = Quaternion.Euler(0,0,angle);
-            if (sweep <= 0) return;
+            if (rain == null && race.RainIntensity > 0)
+                rain = new StageRain(root, blades, generated);
+            rain?.Draw(race, previousWiperAngle, angle);
+            previousWiperAngle = angle;
+            if (angle <= 0) return;
             foreach (var stain in dirt)
             {
                 if (!stain.gameObject.activeSelf) continue;
@@ -363,7 +411,7 @@ namespace WrongWay
             if (cue != null)
             {
                 paperSource.clip = cue;
-                paperSource.volume = cue == landing ? .55f : .32f;
+                paperSource.volume = (cue == landing ? .55f : .32f) * SoundLevels.Effects;
                 paperSource.pitch = cue == rustle && !raised ? .83f : 1;
                 paperSource.Play();
             }
@@ -380,7 +428,12 @@ namespace WrongWay
             var held = Vector3.Lerp(new(.43f,1.02f,.015f),new(.43f,1.33f,-.18f),lift);
             tablet.localPosition = Vector3.Lerp(held + Vector3.up*(movement*.005f),new(.43f,.57f,.23f),drop);
             tablet.localRotation = Quaternion.Euler(Mathf.Lerp(34,17,lift) + movement + drop*43,0,drop*9);
-            if (navigatorView) UpdatePaper(race.MapDown, race.Raised, previousDrop);
+            if (navigatorView)
+            {
+                UpdatePaper(race.MapDown, race.Raised, previousDrop);
+                float metres = Mathf.Clamp(race.Travelled, 0, race.path.length);
+                crewPin.anchoredPosition = SheetPoint(race.path.Point(metres));
+            }
             UpdateWindshield(race);
             float load = cockpit.car.Steering * Mathf.Clamp01(cockpit.car.SpeedKph/65);
             sway = Mathf.Lerp(sway,load,1-Mathf.Exp(-7*dt));
