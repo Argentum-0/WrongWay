@@ -151,7 +151,8 @@ namespace WrongWay
                     staticLevel+=.01f*((carrier || playing ? .011f : 0)-staticLevel);
                     float voice=previous*2.7f;
                     voice=voice/(1+Math.Abs(voice))*(1-.83f*jam);
-                    float value=voice+noise*(staticLevel+jam*.15f+click*.21f)+click*clickSign*.065f;
+                    float effects = noise*(staticLevel+jam*.15f+click*.21f)+click*clickSign*.065f;
+                    float value = voice * SoundLevels.VoiceChat + effects * SoundLevels.Effects;
                     click*=decay;
                     if (click<.00001f) click=0;
                     value=Math.Max(-.95f,Math.Min(.95f,value));

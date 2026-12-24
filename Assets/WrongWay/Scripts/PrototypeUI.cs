@@ -5,6 +5,14 @@ using UnityEngine.UI;
 
 namespace WrongWay
 {
+    internal static class SoundLevels
+    {
+        internal static float Music = 1f;
+        internal static float Engine = 1f;
+        internal static volatile float Effects = 1f;
+        internal static volatile float VoiceChat = 1f;
+    }
+
     public class PrototypeUI : MonoBehaviour
     {
         public bool isMenu;
@@ -13,34 +21,67 @@ namespace WrongWay
         public Button play, settings, quit, settingsBack, vision, fullscreen, restart, menu, resume, pauseRestart, pauseMenu;
         public Slider volume;
         public Slider progress;
+        private RectTransform pausePages;
+        private GameObject settingsOrigin;
+        private Button returnButton;
         private void Awake()
         {
-            AudioListener.volume = PlayerPrefs.GetFloat("MasterVolume", 0.65f);
+            RaceSession race = null;
             if (isMenu)
             {
-                foreach(var label in GetComponentsInChildren<TMP_Text>(true))
-                {
-                    if(label.text.Contains("SWITCHBACKS")) label.text="01   /   KAILAJÄRVI\n7.51 KM   /   GRAVEL";
-                    if(label.text.Contains("ONE STRAIGHT")) label.text="FINLAND   /   JÄMSÄ";
-                }
+                SketchMenu.Build(this);
                 play.onClick.AddListener(() => SceneManager.LoadScene("StraightTrack"));
-                settings.onClick.AddListener(() => { homePanel.SetActive(false); settingsPanel.SetActive(true); });
-                settingsBack.onClick.AddListener(() => { settingsPanel.SetActive(false); homePanel.SetActive(true); PlayerPrefs.Save(); });
                 quit.onClick.AddListener(Application.Quit);
-                vision.onClick.AddListener(() => { PlayerPrefs.SetInt("LimitedVision", 1 - PlayerPrefs.GetInt("LimitedVision", 0)); SettingsLabels(); });
-                fullscreen.onClick.AddListener(() => { Screen.fullScreen = !Screen.fullScreen; });
-                volume.SetValueWithoutNotify(AudioListener.volume);
-                volume.onValueChanged.AddListener(v => { AudioListener.volume = v; PlayerPrefs.SetFloat("MasterVolume", v); });
-                SettingsLabels();
             }
             else
             {
-                var race = FindFirstObjectByType<RaceSession>();
+                race = FindFirstObjectByType<RaceSession>();
+                pausePages = SketchMenu.BuildPause(this);
                 restart.onClick.AddListener(race.Restart); menu.onClick.AddListener(race.Menu);
                 resume.onClick.AddListener(race.TogglePause); pauseRestart.onClick.AddListener(race.Restart); pauseMenu.onClick.AddListener(race.Menu);
             }
+            settings.onClick.AddListener(() => OpenSettings(homePanel, settings));
+            settingsBack.onClick.AddListener(CloseSettings);
+            vision.onClick.AddListener(() =>
+            {
+                PlayerPrefs.SetInt("LimitedVision", 1 - PlayerPrefs.GetInt("LimitedVision", 0));
+                if (race) race.ApplyVision();
+                SettingsLabels();
+            });
+            fullscreen.onClick.AddListener(() => Screen.fullScreen = !Screen.fullScreen);
+            SketchMenu.BuildVolumeControls(this);
+            SettingsLabels();
         }
-        private void Update() { if (isMenu && settingsPanel.activeSelf) SettingsLabels(); }
+
+        internal void OpenSettings(GameObject origin, Button opener)
+        {
+            settingsOrigin = origin;
+            returnButton = opener;
+            origin.SetActive(false);
+            settingsPanel.SetActive(true);
+            volume.Select();
+        }
+
+        internal void CloseSettings()
+        {
+            settingsPanel.SetActive(false);
+            settingsOrigin.SetActive(true);
+            returnButton.Select();
+            PlayerPrefs.Save();
+        }
+        private void Start()
+        {
+            if (isMenu && homePanel.activeSelf) play.Select();
+        }
+        private void Update()
+        {
+            if (settingsPanel.activeInHierarchy) SettingsLabels();
+            if (!isMenu) return;
+            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (keyboard == null || !keyboard.escapeKey.wasPressedThisFrame) return;
+            if (settingsPanel.activeInHierarchy) CloseSettings();
+            else if (CoopSession.Current) CoopSession.Current.LeaveLobby();
+        }
         private void SettingsLabels()
         {
             visionLabel.text = "LIMITED VISION: " + (PlayerPrefs.GetInt("LimitedVision", 0) == 1 ? "ON" : "OFF");
@@ -65,7 +106,22 @@ namespace WrongWay
                 warning.SetText(race.Elapsed-race.LastImpact < 1.8f ? "IMPACT   /   DAMAGE {0}%" : "DAMAGE {0}%", race.Damage);
             else warning.text = "";
             bool ended = race.State == RaceState.Won || race.State == RaceState.Lost;
-            resultPanel.SetActive(ended); pausePanel.SetActive(race.State == RaceState.Paused);
+            resultPanel.SetActive(ended);
+            bool paused = race.State == RaceState.Paused;
+            if (pausePanel.activeSelf != paused)
+            {
+                pausePanel.SetActive(paused);
+                if (paused)
+                {
+                    pausePanel.transform.SetAsLastSibling();
+                    resume.Select();
+                }
+            }
+            if (paused)
+            {
+                var area = ((RectTransform)pausePages.parent).rect;
+                pausePages.localScale = Vector3.one * Mathf.Min(area.width / 1280f, area.height / 720f);
+            }
             if (ended)
             {
                 resultTitle.text = race.State == RaceState.Won ? "FINISH!" : "TRY AGAIN";

@@ -28,6 +28,7 @@ namespace WrongWay
             Steering = Mathf.MoveTowards(Steering,steerInput,rate*dt);
         }
         public Vector3 EngineState { get; internal set; } = new(1100,0,0); // rpm, load, slip
+        public float BrakeSoundLevel { get; internal set; }
         public RallyAudio Sound { get; private set; }
         public bool CanDrive { get; set; }
         public float SpeedKph => Replica ? RemoteSpeed : Body.linearVelocity.magnitude * 3.6f;
@@ -146,6 +147,7 @@ namespace WrongWay
             float yawError = Mathf.Clamp(request,-yawLimit,yawLimit)-yawRate;
             float bias = Mathf.Clamp(yawError*2.7f,-.58f,.58f)*Mathf.Abs(Steering)*Mathf.InverseLerp(3,10,forward);
             float slip = 0;
+            float brakeContact = 0;
             int contacts = 0;
             Vector3 normalSum = Vector3.zero;
             Vector3 tyreForce = Vector3.zero;
@@ -171,6 +173,10 @@ namespace WrongWay
                     float budget = Mathf.Lerp(1,.42f,corner);
                     torque *= budget * (i%2==0 ? 1+bias : 1-bias);
                     if (brake && speed>3) braking *= Mathf.Lerp(1,.58f,corner);
+                    // Ignore engine drag and wheels in the air. A locked rear pair
+                    // contributes less pad sound because the skid already has its own clip.
+                    if (lockRear) brakeContact += .32f;
+                    else if (brake) brakeContact += .25f * braking / (front ? 1640 : 1170);
                     slip = Mathf.Max(slip, Mathf.Max(Mathf.InverseLerp(.25f,.72f,skid), Mathf.InverseLerp(.78f,1,corner)));
                 }
                 wheel.motorTorque = lockRear ? 0 : torque;
@@ -179,6 +185,7 @@ namespace WrongWay
             if (CanDrive && contacts >= 3 && (slide>0 || (!handbrake && forward>17)))
                 AssistCornering(forward, normalSum.normalized, tyreForce);
             EngineState = new Vector3(rpm,load,slip);
+            BrakeSoundLevel = CanDrive ? Mathf.Clamp01(brakeContact) : 0;
             Body.AddForce(-.67f*Body.linearVelocity.magnitude*Body.linearVelocity);
             if (CanDrive && speed > .5f && wheels[0].isGrounded) Body.AddForce(-transform.forward*Mathf.Sign(forward)*180);
         }

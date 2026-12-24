@@ -8,7 +8,7 @@ namespace WrongWay
 {
     public sealed partial class CoopSession
     {
-        private enum Page { Home, Multiplayer, Online, Code, Local, Search, IP, Waiting }
+        private enum Page { Home, Host, Join, Code, Search, IP, Waiting }
         private PrototypeUI menu;
         private RectTransform panel;
         private readonly Button[] rows = new Button[3];
@@ -20,17 +20,12 @@ namespace WrongWay
             if (scene.name != "MainMenu") return;
             menu = FindFirstObjectByType<PrototypeUI>();
             if (menu == null) return;
-            var multi = menu.homePanel.transform.Find("MenuCard/HostGame").GetComponent<Button>();
-            multi.interactable = true;
-            multi.GetComponentInChildren<TMP_Text>().text = "MULTIPLAYER";
-            multi.onClick.AddListener(() => Open(Page.Multiplayer));
-            var playRect = menu.play.GetComponent<RectTransform>();
-            var multiRect = multi.GetComponent<RectTransform>();
-            if (playRect.anchoredPosition.y < multiRect.anchoredPosition.y)
-                (playRect.anchoredPosition,multiRect.anchoredPosition) = (multiRect.anchoredPosition,playRect.anchoredPosition);
+            var card = menu.homePanel.transform.Find("MenuCard");
+            card.Find("JoinGame").GetComponent<Button>().onClick.AddListener(() => Open(Page.Join));
+            card.Find("HostGame").GetComponent<Button>().onClick.AddListener(() => Open(Page.Host));
         }
 
-        private void Open(Page page, Page back = Page.Multiplayer)
+        private void Open(Page page, Page back = Page.Home)
         {
             if (panel != null)
             {
@@ -39,11 +34,16 @@ namespace WrongWay
             }
             discovery.Dispose();
             menu.homePanel.SetActive(page == Page.Home);
-            if (page == Page.Home) return;
+            if (page == Page.Home) { menu.play.Select(); return; }
             panel = new GameObject("Multiplayer",typeof(RectTransform),typeof(Image)).GetComponent<RectTransform>();
             panel.SetParent(menu.transform,false);
+            if (page == Page.Waiting)
+            {
+                BuildLobby(back);
+                return;
+            }
             panel.sizeDelta = new Vector2(600,550);
-            panel.GetComponent<Image>().color = new Color(.07f,.13f,.16f);
+            panel.GetComponent<Image>().color = SketchMenu.Paper;
             var title = Label(panel,"",216,36);
             message = Label(panel,"",150,18);
             message.richText = false;
@@ -51,25 +51,21 @@ namespace WrongWay
             message.enableAutoSizing = true;
             message.fontSizeMin = 13;
             message.fontSizeMax = 19;
-            message.color = new Color(1,.8f,.47f);
+            message.color = SketchMenu.Red;
             switch (page)
             {
-                case Page.Multiplayer:
-                    title.text = "MULTIPLAYER";
-                    Show("TWO PLAYERS   /   ONE CAR");
-                    Action("ONLINE",46,() => Open(Page.Online));
-                    Action("LOCAL NETWORK",-26,() => Open(Page.Local));
-                    back = Page.Home;
+                case Page.Host:
+                    title.text = "Host Game";
+                    Show("DRIVER   /   CREATE A ROOM");
+                    Action("ONLINE",46,() => Begin(false,null));
+                    Action("LOCAL NETWORK",-26,() => Begin(true,null));
                     break;
-                case Page.Online:
-                case Page.Local:
-                    bool lan = page == Page.Local;
-                    title.text = lan ? "LOCAL NETWORK" : "ONLINE";
-                    Show(lan ? "SAME WI-FI OR ETHERNET" : "UNITY RELAY   /   INTERNET REQUIRED");
-                    Action("HOST GAME",62,() => Begin(lan,null));
-                    if (lan) Action("FIND GAME",-10,() => Open(Page.Search,Page.Local));
-                    Action(lan ? "JOIN BY IP" : "JOIN BY CODE",lan ? -82 : -10,
-                        () => Open(lan ? Page.IP : Page.Code,page));
+                case Page.Join:
+                    title.text = "Join Game";
+                    Show("NAVIGATOR   /   JOIN A ROOM");
+                    Action("JOIN BY CODE",62,() => Open(Page.Code,Page.Join));
+                    Action("FIND LOCAL GAME",-10,() => Open(Page.Search,Page.Join));
+                    Action("JOIN BY IP",-82,() => Open(Page.IP,Page.Join));
                     break;
                 case Page.Code:
                 case Page.IP:
@@ -95,31 +91,25 @@ namespace WrongWay
                         row.GetComponentInChildren<TMP_Text>().fontSize = 19;
                         rows[i] = row;
                     }
-                    Action("REFRESH",-120,() => Open(Page.Search,Page.Local),-177,160);
-                    Action("JOIN BY IP",-120,() => Open(Page.IP,Page.Local),0,170);
+                    Action("REFRESH",-120,() => Open(Page.Search,Page.Join),-177,160);
+                    Action("JOIN BY IP",-120,() => Open(Page.IP,Page.Search),0,170);
                     next = Action("NEXT",-120,() => { offset += rows.Length; DrawRooms(); },177,160);
                     DrawRooms();
                     if (!discovery.Search()) Show("SEARCH UNAVAILABLE   /   USE JOIN BY IP");
                     break;
-                case Page.Waiting:
-                    title.text = back == Page.Local ? "LOCAL NETWORK" : "ONLINE";
-                    message.rectTransform.anchoredPosition = Vector2.zero;
-                    message.rectTransform.sizeDelta = new Vector2(540,240);
-                    Show("CONNECTING...");
-                    break;
             }
-            Action(page == Page.Waiting ? "BACK / LEAVE" : "BACK",-207,async () =>
+            Action("BACK",-207,() =>
             {
-                if (busy || leaving) return;
-                if (page == Page.Waiting) await Leave(false);
-                Open(back);
+                if (back == Page.Search) Open(Page.Search, Page.Join);
+                else Open(back);
             });
+            panel.GetComponentInChildren<Selectable>()?.Select();
         }
 
         private void Begin(bool lan,string value)
         {
             if (busy || leaving || network.ShutdownInProgress) { Show("PLEASE TRY AGAIN IN A MOMENT"); return; }
-            Open(Page.Waiting,lan ? Page.Local : Page.Online);
+            Open(Page.Waiting,value == null ? Page.Host : Page.Join);
             if (lan) StartLocal(value);
             else _ = Connect(value);
         }
@@ -149,7 +139,7 @@ namespace WrongWay
             rect.sizeDelta = new Vector2(390,56);
             rect.anchoredPosition = new Vector2(0,44);
             var image = rect.GetComponent<Image>();
-            image.color = new Color(.13f,.23f,.26f);
+            image.color = Color.white;
             var input = rect.gameObject.AddComponent<TMP_InputField>();
             input.targetGraphic = image;
             input.textViewport = rect;
@@ -165,7 +155,7 @@ namespace WrongWay
 
         private Button Action(string text,float y,UnityAction listener,float x=0,float width=390)
         {
-            var button = Instantiate(menu.play,panel,false);
+            var button = Instantiate(menu.settingsBack,panel,false);
             button.name = text;
             var rect = button.GetComponent<RectTransform>();
             rect.anchoredPosition = new Vector2(x,y);
@@ -191,7 +181,7 @@ namespace WrongWay
             label.rectTransform.sizeDelta = new Vector2(530,50);
             label.rectTransform.anchoredPosition = new Vector2(0,y);
             label.alignment = TextAlignmentOptions.Center;
-            label.fontSize = size;
+            SketchMenu.Letter(label, size);
             label.text = text;
             label.raycastTarget = false;
             return label;

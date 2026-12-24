@@ -21,10 +21,15 @@ namespace WrongWay
         private NetworkManager network;
         private ISession session;
         private bool busy, racing, leaving, trackReady, guestReady;
+        private bool cancelConnection;
         private float nextSnapshot;
         private float nextLook;
         private RaceSession activeRace;
         private const string Voice = "WrongWay.Radio";
+        private const string UsbAudio = "WrongWay.UsbAudio";
+        private uint musicSequence;
+        internal NavigatorMusic MusicReceiver { get; set; }
+        internal CarStereo Stereo { get; set; }
         private uint voiceSequence;
         private const string Look = "WrongWay.CrewLook";
         private readonly LanDiscovery discovery = new();
@@ -71,25 +76,33 @@ namespace WrongWay
             if (busy || Online || network.ShutdownInProgress) return;
             network.NetworkConfig.ConnectionApproval = false;
             network.ConnectionApprovalCallback = null;
+            cancelConnection = false;
             busy = true;
             Show("CONNECTING...");
             try
             {
                 await UnityServices.InitializeAsync();
+                if (cancelConnection) return;
                 if (!AuthenticationService.Instance.IsSignedIn)
                     await AuthenticationService.Instance.SignInAnonymouslyAsync();
+                if (cancelConnection) return;
                 session = code == null
                     ? await MultiplayerService.Instance.CreateSessionAsync(new SessionOptions
                         { MaxPlayers = 2, IsPrivate = true }.WithRelayNetwork())
                     : await MultiplayerService.Instance.JoinSessionByCodeAsync(code);
+                if (cancelConnection)
+                {
+                    await Leave(false);
+                    return;
+                }
                 session.RemovedFromSession += Exit;
                 RegisterMessages();
-                Show(network.IsServer ? "DRIVER  /  CODE: " + session.Code : "NAVIGATOR  /  WAITING FOR DRIVER");
+                Show("ROOM CODE   " + session.Code);
             }
             catch (Exception error)
             {
                 await Leave(false);
-                Show("CONNECTION FAILED\n" + error.Message);
+                if (!cancelConnection) Show("CONNECTION FAILED\n" + error.Message);
             }
             finally { busy = false; }
         }
@@ -97,6 +110,7 @@ namespace WrongWay
         private void RegisterMessages()
         {
             network.CustomMessagingManager.RegisterNamedMessageHandler(Voice, ReceiveRadio);
+            network.CustomMessagingManager.RegisterNamedMessageHandler(UsbAudio, ReceiveMusic);
             network.CustomMessagingManager.RegisterNamedMessageHandler(Snapshot, Receive);
             network.CustomMessagingManager.RegisterNamedMessageHandler(Look, ReceiveLook);
             nextLook = 0;
@@ -105,8 +119,9 @@ namespace WrongWay
                 network.SceneManager.OnLoadEventCompleted += TrackLoaded;
                 network.CustomMessagingManager.RegisterNamedMessageHandler(Ready, (sender, reader) =>
                 {
-                    if (sender != NetworkManager.ServerClientId && network.ConnectedClients.ContainsKey(sender))
-                        guestReady = true;
+                    if (sender == NetworkManager.ServerClientId || !network.ConnectedClients.ContainsKey(sender)) return;
+                    guestReady = true;
+                    if (localHost) discovery.Dispose();
                 });
             }
             else
@@ -136,7 +151,7 @@ namespace WrongWay
                     if (!network.StartHost()) { LocalFailure("COULD NOT HOST ON UDP 7777"); return; }
                     RegisterMessages();
                     discovery.Advertise();
-                    Show("DRIVER   /   WAITING FOR NAVIGATOR\nIP   " +
+                    Show("IP   " +
                          (discovery.Addresses.Length == 0 ? "NO PRIVATE NETWORK FOUND" : discovery.Addresses));
                 }
                 else
@@ -162,7 +177,7 @@ namespace WrongWay
             if (!local || localHost || client != network.LocalClientId) return;
             joinDeadline = 0;
             RegisterMessages();
-            Show("NAVIGATOR   /   WAITING FOR DRIVER");
+            Show("LOCAL NETWORK");
         }
 
         private void LocalFailure(string reason)
@@ -176,13 +191,8 @@ namespace WrongWay
             if (discovery.Tick()) DrawRooms();
             if (joinDeadline > 0 && Time.realtimeSinceStartup >= joinDeadline)
                 LocalFailure("NO RESPONSE. CHECK IP AND WI-FI.");
+            if (lobbyTitle) UpdateLobby();
             if (!Online || !network.IsServer) return;
-            if (!racing && guestReady && network.ConnectedClients.Count == 2)
-            {
-                discovery.Dispose();
-                racing = network.SceneManager.LoadScene("StraightTrack", LoadSceneMode.Single) == SceneEventProgressStatus.Started;
-                return;
-            }
             if (!racing || network.ConnectedClients.Count < 2 || Time.unscaledTime < nextSnapshot) return;
             var race = FindFirstObjectByType<RaceSession>();
             if (race == null) return;
@@ -205,9 +215,32 @@ namespace WrongWay
             writer.WriteValueSafe(new FixedString128Bytes(race.ResultReason ?? ""));
             writer.WriteValueSafe(race.OffTrackSeconds);
             writer.WriteValueSafe(race.BumpId);
+            writer.WriteValueSafe((byte)Mathf.RoundToInt(race.car.BrakeSoundLevel * 255));
+            writer.WriteValueSafe(Stereo ? Stereo.StationIndex : (byte)0);
+            writer.WriteValueSafe(Stereo ? Stereo.PlaybackFrame : 0);
+            writer.WriteValueSafe((byte)Mathf.RoundToInt(race.RainIntensity * 255));
+            writer.WriteValueSafe(race.WiperEpoch);
             foreach (ulong client in network.ConnectedClientsIds)
                 if (client != NetworkManager.ServerClientId)
                     network.CustomMessagingManager.SendNamedMessage(Snapshot, client, writer, NetworkDelivery.UnreliableSequenced);
+        }
+
+        internal void SendMusic(byte[] packet)
+        {
+            if (leaving || !Online || !network.IsServer || !trackReady || network.ShutdownInProgress) return;
+            using var writer = new FastBufferWriter(sizeof(uint) + NavigatorMusic.PacketBytes, Allocator.Temp);
+            writer.WriteValueSafe(++musicSequence);
+            if (packet != null) writer.WriteBytesSafe(packet);
+            foreach (ulong client in network.ConnectedClientsIds)
+                if (client != NetworkManager.ServerClientId)
+                    network.CustomMessagingManager.SendNamedMessage(UsbAudio, client, writer,
+                        packet == null ? NetworkDelivery.ReliableSequenced : NetworkDelivery.Unreliable);
+        }
+
+        private void ReceiveMusic(ulong sender, FastBufferReader reader)
+        {
+            if (leaving || !Navigator || sender != NetworkManager.ServerClientId || !MusicReceiver) return;
+            MusicReceiver.Receive(reader);
         }
 
         internal void SendRadio(byte[] packet)
@@ -296,6 +329,23 @@ namespace WrongWay
             reader.ReadValueSafe(out FixedString128Bytes reason);
             reader.ReadValueSafe(out float offTrack);
             reader.ReadValueSafe(out int bump);
+            // Older hosts end the snapshot at the bump counter.
+            byte brakeLevel = 0;
+            if (reader.Position < reader.Length) reader.ReadValueSafe(out brakeLevel);
+            race.car.BrakeSoundLevel = brakeLevel / 255f;
+            // Older drivers send no stereo state and keep independent station controls.
+            if (reader.Length - reader.Position >= sizeof(byte) + sizeof(int))
+            {
+                reader.ReadValueSafe(out byte station);
+                reader.ReadValueSafe(out int frame);
+                if (Stereo) Stereo.FollowDriver(station, frame);
+            }
+            if (reader.Length - reader.Position >= sizeof(byte) + sizeof(float))
+            {
+                reader.ReadValueSafe(out byte rain);
+                reader.ReadValueSafe(out float epoch);
+                if (float.IsFinite(epoch)) race.ReadWeather(rain, epoch);
+            }
             race.ReadBump(bump);
             race.ReceiveOnline(position, rotation, steering, speed, elapsed, countdown, (RaceState)state, reason.ToString(), offTrack);
         }
@@ -324,6 +374,13 @@ namespace WrongWay
             if (local && !leaving)
             {
                 if (localHost && client != navigatorId) return;
+                if (localHost && !racing && network.IsListening)
+                {
+                    navigatorId = null;
+                    guestReady = false;
+                    discovery.Advertise();
+                    return;
+                }
                 if (localHost || racing || joinDeadline == 0) Exit();
                 else LocalFailure(string.IsNullOrEmpty(network.DisconnectReason) ? "CONNECTION FAILED" : network.DisconnectReason);
                 return;
@@ -337,6 +394,7 @@ namespace WrongWay
         {
             if (leaving) return;
             leaving = true;
+            if (menu && menu.settingsPanel.activeInHierarchy) PlayerPrefs.Save();
             if (activeRace && activeRace.Radio) activeRace.Radio.Shutdown();
             discovery.Dispose();
             local = false;
